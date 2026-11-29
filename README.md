@@ -14,9 +14,17 @@ screen and the file picker fix do not, because Armada builds those for Android 1
 2. Copy the `lepton14_armada` folder to `~/.local/share/Steam/compatibilitytools.d/`
 3. Restart Steam, then set an app's compatibility tool to "Lepton 14 (Armada)"
 
+[Decky Compat Loader](https://github.com/evoluketion/decky-compat-loader) does step 2 with a button,
+offers the Steam restart, and keeps the tool updated.
+
 ## Tests
 
     bash tests/wrapper-test.sh
+
+## Releases
+
+Publish a GitHub release tagged `v<version>` and CI attaches `lepton14_armada-<version>.tar.gz` and its
+`.sha256sum`. To build the same archive locally: `./scripts/package.sh <version>`.
 
 ## Upstream
 

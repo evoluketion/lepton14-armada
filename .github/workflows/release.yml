@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Check tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag must look like v0.0.0, got $TAG"; exit 1; }
+
+      - name: Test
+        run: bash tests/wrapper-test.sh
+
+      - name: Build archive
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: ./scripts/package.sh "${TAG#v}"
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          archive="out/lepton14_armada-${TAG#v}.tar.gz"
+          gh release upload "$TAG" "$archive" "$archive.sha256sum" --clobber
