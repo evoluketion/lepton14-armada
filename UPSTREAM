@@ -1,0 +1,4 @@
+repo=https://github.com/armada-os/armada
+commit=14cecb11f5ccfa4f9d8653f1ca2d7248011fe277
+path=packages/lepton/files
+tests=tests/lepton-armada-test.sh

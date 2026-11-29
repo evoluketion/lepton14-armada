@@ -1,0 +1,13 @@
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "lepton14_armada"
+    {
+      "install_path" "."
+      "display_name" "Lepton 14 (Armada)"
+      "from_oslist" "android"
+      "to_oslist" "linux"
+    }
+  }
+}
