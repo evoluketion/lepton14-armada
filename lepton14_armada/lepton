@@ -1,13 +1,21 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-LEPTON_APPID=3029110
+LEPTON_APPID=5181730
 here="${BASH_SOURCE[0]%/*}"
 steam_root="${HOME}/.local/share/Steam"
-tool="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton-armada/tool"
+tool="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada/tool"
 
+# Everything the copy below reads from Steam's install.
+required=(lepton liblepton/liblepton.sh version.txt images/rootfs images/rootfs_overlay images/version.txt sysbake sysbake.xattrs)
+
+log() {
+    echo "lepton14-armada: $*" >&2
+}
+
+# The install folder comes from the app manifest, since Lepton 14's folder name is not fixed here.
 find_lepton() {
-    local library libraries=("${steam_root}")
+    local library manifest installdir libraries=("${steam_root}")
     local vdf="${steam_root}/steamapps/libraryfolders.vdf"
     if [[ -f "${vdf}" ]]; then
         while IFS= read -r library; do
@@ -15,9 +23,11 @@ find_lepton() {
         done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "${vdf}")
     fi
     for library in "${libraries[@]}"; do
-        library="${library}/steamapps/common/Lepton"
-        if [[ -x "${library}/lepton" && -d "${library}/images/rootfs" && -d "${library}/sysbake" ]]; then
-            printf '%s\n' "${library}"
+        manifest="${library}/steamapps/appmanifest_${LEPTON_APPID}.acf"
+        [[ -f "${manifest}" ]] || continue
+        installdir="$(sed -n 's/^[[:space:]]*"installdir"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "${manifest}" | head -n 1)"
+        if [[ -n "${installdir}" && -d "${library}/steamapps/common/${installdir}" ]]; then
+            printf '%s\n' "${library}/steamapps/common/${installdir}"
             return 0
         fi
     done
@@ -25,11 +35,20 @@ find_lepton() {
 }
 
 if ! lepton="$(find_lepton)"; then
-    echo "lepton-armada: Steam's Lepton (app ${LEPTON_APPID}) is not installed" >&2
+    log "Steam's Lepton 14 (app ${LEPTON_APPID}) is not installed"
     if [[ -p "${HOME}/.steam/steam.pipe" ]]; then
         timeout 2 bash -c 'printf "steam://install/%s\n" "$1" > "$2"' _ \
             "${LEPTON_APPID}" "${HOME}/.steam/steam.pipe" || true
     fi
+    exit 1
+fi
+
+missing=()
+for path in "${required[@]}"; do
+    [[ -e "${lepton}/${path}" ]] || missing+=("${path}")
+done
+if [[ "${#missing[@]}" -gt 0 ]]; then
+    log "${lepton} is missing ${missing[*]}; its layout differs from what this wrapper expects"
     exit 1
 fi
 
@@ -47,8 +66,8 @@ if [[ "$(cat "${tool}/.stamp" 2>/dev/null || true)" != "${stamp}" ]]; then
     cp -a "${lepton}/images/rootfs_overlay" "${lepton}/images/version.txt" "${tool}.new/images/"
     ln -s "${lepton}/images/rootfs" "${tool}.new/images/rootfs"
     ln -s "${lepton}/sysbake" "${lepton}/sysbake.xattrs" "${tool}.new/"
-    cp -a "${here}/overlay/." "${tool}.new/images/rootfs_overlay/"
-    # lepton sources liblepton/liblepton.sh; armada's takes that name and loads Valve's.
+    # Armada's overlay/ holds Android 11 builds, so Lepton 14 gets none of it.
+    # lepton sources liblepton/liblepton.sh; ours takes that name and loads Valve's.
     mv "${tool}.new/liblepton/liblepton.sh" "${tool}.new/liblepton/liblepton.valve.sh"
     cp "${here}/liblepton.sh" "${tool}.new/liblepton/liblepton.sh"
     # A split install makes `pm path` print a line per APK and leaves the originals behind.
@@ -61,8 +80,7 @@ if [[ "$(cat "${tool}/.stamp" 2>/dev/null || true)" != "${stamp}" ]]; then
 fi
 exec {lock}>&-
 
-if [[ -z "${ARMADA_EXT_WAYLAND_DISPLAY+set}" && -S "${XDG_RUNTIME_DIR}/gamescope-secondary" ]]; then
-    export ARMADA_EXT_WAYLAND_DISPLAY=gamescope-secondary
-fi
+# The second screen needs Armada's Android 11 hwcomposer, so liblepton.sh must not offer it.
+unset ARMADA_EXT_WAYLAND_DISPLAY
 
 exec "${tool}/lepton" "$@"

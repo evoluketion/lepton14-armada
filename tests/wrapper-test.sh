@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-WRAPPER="$ROOT/packages/lepton/files/lepton-armada"
+TOOL="$ROOT/lepton14_armada"
+WRAPPER="$TOOL/lepton"
 tmp="$(mktemp -d)"
 socket_pid=
 
@@ -12,15 +13,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The tool directory as the image lays it out.
+# The tool directory as it is unpacked into compatibilitytools.d.
 tool_dir="$tmp/tooldir"
-mkdir -p "$tool_dir/overlay/vendor/lib64"
-cp "$WRAPPER" "$tool_dir/lepton"
-printf 'patched library\n' >"$tool_dir/overlay/vendor/lib64/display.so"
-cp "$ROOT/packages/lepton/files/liblepton-armada.sh" "$tool_dir/liblepton.sh"
+cp -a "$TOOL" "$tool_dir"
 
-# Steam's Lepton install.
-lepton="$tmp/home/.local/share/Steam/steamapps/common/Lepton"
+# Steam's Lepton 14 install, in a second library under a folder name only its manifest gives.
+steamapps="$tmp/home/.local/share/Steam/steamapps"
+library="$tmp/library"
+mkdir -p "$steamapps" "$library/steamapps"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$library" >"$steamapps/libraryfolders.vdf"
+printf '"AppState"\n{\n\t"appid"\t\t"5181730"\n\t"installdir"\t\t"Lepton 14"\n}\n' \
+    >"$library/steamapps/appmanifest_5181730.acf"
+lepton="$library/steamapps/common/Lepton 14"
 mkdir -p "$lepton/liblepton" "$lepton/images/rootfs" "$lepton/sysbake" \
     "$lepton/images/rootfs_overlay/system/bin" "$lepton/images/rootfs_overlay/vendor/bin"
 # Enough of Valve's library for the wrappers to load around.
@@ -56,7 +60,7 @@ printf '%s\n' \
     >"$lepton/lepton"
 chmod +x "$lepton/lepton"
 
-derived="$tmp/data/lepton-armada/tool"
+derived="$tmp/data/lepton14-armada/tool"
 run() {
     env HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" XDG_RUNTIME_DIR="$tmp/run" RESULT="$tmp/result" \
         "$tool_dir/lepton" "$@"
@@ -75,10 +79,10 @@ cmp -s "$derived/liblepton/liblepton.valve.sh" "$lepton/liblepton/liblepton.sh"
     mv "${APP_PATH}"/* /data/steam_app/' ]]
 [[ "$(<"$derived/images/rootfs_overlay/vendor/bin/fix_obb_symlink.sh")" == \
     'APP_PATH="$(pm path ${APP_ID} | grep "/base.apk$" | head -n 1 | sed "s/^package://g")";' ]]
-! grep -q base.apk "$lepton/images/rootfs_overlay/system/bin/cmd"
+if grep -q base.apk "$lepton/images/rootfs_overlay/system/bin/cmd"; then exit 1; fi
 [[ "$(<"$derived/images/rootfs_overlay/system/valve")" == 'valve file' ]]
-[[ "$(<"$derived/images/rootfs_overlay/vendor/lib64/display.so")" == 'patched library' ]]
-[[ ! -e "$lepton/images/rootfs_overlay/vendor/lib64" ]]
+# Armada's Android 11 overlay is not part of this tool.
+[[ ! -e "$derived/images/rootfs_overlay/vendor/lib64" ]]
 [[ "$(readlink "$derived/images/rootfs")" == "$lepton/images/rootfs" ]]
 [[ "$(readlink "$derived/sysbake")" == "$lepton/sysbake" ]]
 
@@ -87,7 +91,6 @@ touch "$derived/marker"
 run run
 [[ -e "$derived/marker" ]]
 
-# The secondary gamescope's socket is handed to the launcher when it exists.
 python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(30)' \
     "$tmp/run/gamescope-secondary" &
 socket_pid=$!
@@ -95,8 +98,11 @@ for _ in {1..50}; do
     [[ -S "$tmp/run/gamescope-secondary" ]] && break
     sleep 0.02
 done
+# The secondary gamescope's socket is never offered, even when asked for.
 run run
-[[ "$(<"$tmp/result")" == $'run\ngamescope-secondary' ]]
+[[ "$(<"$tmp/result")" == $'run\nunset' ]]
+ARMADA_EXT_WAYLAND_DISPLAY=gamescope-secondary run run
+[[ "$(<"$tmp/result")" == $'run\nunset' ]]
 
 # A Lepton update, an image update or a changed tool directory rebuilds the copy.
 printf 'v2\n' >"$lepton/version.txt"
@@ -108,10 +114,10 @@ run run
 [[ ! -e "$derived/marker" ]]
 [[ "$(<"$derived/images/version.txt")" == v2 ]]
 touch "$derived/marker"
-printf 'newer library\n' >"$tool_dir/overlay/vendor/lib64/display.so"
+printf '# changed\n' >>"$tool_dir/liblepton.sh"
 run run
 [[ ! -e "$derived/marker" ]]
-[[ "$(<"$derived/images/rootfs_overlay/vendor/lib64/display.so")" == 'newer library' ]]
+cmp -s "$derived/liblepton/liblepton.sh" "$tool_dir/liblepton.sh"
 
 # Simultaneous cold launches all succeed and leave Steam's install alone.
 rm -rf "$tmp/data"
@@ -174,7 +180,7 @@ done
 [[ "$(hooks extract_app_hash 2>/dev/null)" != one-apk ]]
 [[ "$(hooks extract_app_hash "$tmp/single/game.apk" 2>/dev/null)" == one-apk ]]
 printf 'base.apk\nmissing.apk\n' >"$tmp/app/.armada-apks"
-! hooks armada_adb install -g "$tmp/app/base.apk" >/dev/null 2>&1
+if hooks armada_adb install -g "$tmp/app/base.apk" >/dev/null 2>&1; then exit 1; fi
 
 # An early exit keeps the baked app; every other reason still clears it.
 [[ "$(hooks clear_baked_app_data 'early exit' 2>/dev/null)" == 'Keeping baked app data after an early exit' ]]
@@ -186,7 +192,19 @@ mkdir -p "$tmp/baked/app_workdir" "$tmp/baked/data_workdir" "$tmp/baked/data_ove
 [[ ! -e "$tmp/baked/app_workdir" && ! -e "$tmp/baked/data_workdir" && -d "$tmp/baked/data_overlay" ]]
 [[ "$(hooks prepare_baked_data_for_removal 2>/dev/null)" == 'cleared everything' ]]
 
-rm -rf "$lepton"
+# A layout this wrapper does not know stops the launch and names what is missing.
+rm -rf "$tmp/data"
+mv "$lepton/images/version.txt" "$tmp/images-version.txt"
+if run run 2>"$tmp/bad-layout"; then
+    echo 'ran with an unknown Lepton layout' >&2
+    exit 1
+fi
+grep -q 'is missing images/version.txt' "$tmp/bad-layout"
+[[ ! -e "$derived" ]]
+mv "$tmp/images-version.txt" "$lepton/images/version.txt"
+
+# A leftover folder without its manifest is not an install.
+rm "$library/steamapps/appmanifest_5181730.acf"
 if run run 2>"$tmp/no-lepton"; then
     echo 'ran without Lepton installed' >&2
     exit 1
@@ -194,5 +212,5 @@ fi
 grep -q 'is not installed' "$tmp/no-lepton"
 
 bash -n "$WRAPPER"
-bash -n "$ROOT/packages/lepton/files/liblepton-armada.sh"
-printf 'lepton-armada tests passed\n'
+bash -n "$TOOL/liblepton.sh"
+printf 'lepton14-armada tests passed\n'
