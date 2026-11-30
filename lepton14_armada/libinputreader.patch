@@ -1,10 +1,13 @@
-# Patches for Lepton 14's /system/lib64/libinputreader.so, one line per known build:
-# <sha256 of Valve's file> <offset> <replacement bytes in hex>
+# Patches for Lepton 14's /system/lib64/libinputreader.so, one per line:
+# <code to find, in hex, with . for bytes that may differ> <bytes from its start to the patch> <replacement in hex>
+# A patch is applied only where its code appears exactly once, on a 4-byte boundary, so a rebuilt
+# library that only moves the function still matches, and a changed function is left alone.
 #
 # Lepton's Android carries Waydroid's input patch: EventHub fills every evdev axis with the
 # display's size instead of the kernel's range, and getAbsoluteAxisInfo reads the real range with
 # EVIOCGABS but returns the made-up one. A passed-through gamepad's sticks then read as pinned
-# up-left, and its right stick and triggers are dropped. Each patch returns the kernel's range.
+# up-left, and its right stick and triggers are dropped. The patch returns the kernel's range.
 #
-# Lepton 14 v3.0.5, image v3.0.3 (getAbsoluteAxisInfo at 0x6e360; the ioctl's error log is reused).
-b465317059a5b1832f6a697b10210d2c67c81f77587c64a3ea00e51421d37626 0x6e58c 40faff35e80f40b9880600b9e81340b9880a00b9e81b40b9880e00b9e81740b9881200b9e81f40b9881600b931000014
+# getAbsoluteAxisInfo from its error return to its success return; calls and address loads are
+# wildcards. The patch takes over the ioctl's error log. Made from Lepton 14 v3.0.5, image v3.0.3.
+35008012e00313aa........081740f9a9835ff81f0109eba10e0054e003152af44f4ca9f6574ba9f85f4aa9fd7b49a9ff430391c0035fd60009c03de00316aa081940f98002803d89de4029880a00f98b0e40b90a8c43380c0440f9ff27012909fd60d35f0100724afd41d3f723022948018c9a1f1d00f1eb27032901010054................e1031faa02008092e4008052........c003003409a08852a80201110903b072c00240b90101092ae2230091........80070034c8824039ca860091c91a40f9d60240b91f0100725401899a........f70300aa060040b9................................a0008052e303152ae40314aae503162a........e80240b9f503084bbeffff17................e1830091e2031faa........1f040071ab000054e0830091........f603002a02000014f6031f2a................e1830091e2031faa........1f0400718b000054e0830091........02000014e0031f2abfea007188010054e903152a1f2003d5........280180528b0000104c6969386b090c8b60011fd6f603002af703162af61300b9e803172a77010035f5031f2a96ffff17 184 40faff35e80f40b9880600b9e81340b9880a00b9e81b40b9880e00b9e81740b9881200b9e81f40b9881600b931000014

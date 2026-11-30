@@ -119,21 +119,31 @@ run run
 [[ ! -e "$derived/marker" ]]
 cmp -s "$derived/liblepton/liblepton.sh" "$tool_dir/liblepton.sh"
 
-# Android's input library is patched only for a build libinputreader.patch knows.
+# Android's input library is patched where the patch's code appears exactly once, 4-byte aligned.
 lib64="$lepton/images/rootfs/system/lib64"
 mkdir -p "$lib64"
-printf 'abcdefgh' >"$lib64/libinputreader.so"
-printf 'v3\n' >"$lepton/images/version.txt"
-run run 2>"$tmp/unknown"
-grep -q 'no libinputreader patch for this Lepton 14 build' "$tmp/unknown"
-[[ ! -e "$derived/images/rootfs_overlay/system/lib64" ]]
-[[ "$(<"$tmp/result")" == $'run\nunset' ]]
-sum="$(sha256sum <"$lib64/libinputreader.so")"
-printf '# a comment\n%s 0x2 00ff5a\n' "${sum%% *}" >"$tool_dir/libinputreader.patch"
-run run
-[[ "$(od -An -tx1 "$derived/images/rootfs_overlay/system/lib64/libinputreader.so" | tr -d ' \n')" == \
-    616200ff5a666768 ]]
-[[ "$(<"$lib64/libinputreader.so")" == abcdefgh ]]
+printf '# a comment\n6566..68 1 00ff\n' >"$tool_dir/libinputreader.patch"
+patched="$derived/images/rootfs_overlay/system/lib64/libinputreader.so"
+build=3
+inputreader() {
+    printf '%s' "$1" >"$lib64/libinputreader.so"
+    printf 'v%s\n' "$((build++))" >"$lepton/images/version.txt"
+    run run 2>"$tmp/inputreader"
+    [[ "$(<"$tmp/result")" == $'run\nunset' ]]
+}
+# Once, aligned, with a byte that differs from the one the patch was made from.
+inputreader abcdefZh
+[[ "$(od -An -tx1 "$patched" | tr -d ' \n')" == 616263646500ff68 ]]
+[[ "$(<"$lib64/libinputreader.so")" == abcdefZh ]]
+[[ ! -s "$tmp/inputreader" ]]
+# Only off a 4-byte boundary, or not at all.
+inputreader aefghxyz
+grep -q 'found 0 times' "$tmp/inputreader"
+[[ ! -e "$patched" ]]
+# More than once.
+inputreader efghefgh
+grep -q 'found 2 times' "$tmp/inputreader"
+[[ ! -e "$patched" ]]
 rm -r "$lib64"
 
 # Simultaneous cold launches all succeed and leave Steam's install alone.

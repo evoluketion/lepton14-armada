@@ -13,26 +13,29 @@ log() {
     echo "lepton14-armada: $*" >&2
 }
 
-# Applies the patch in libinputreader.patch that matches Valve's build; see that file for why.
+# Applies the patches in libinputreader.patch to a copy of Valve's library; see that file for why.
 patch_inputreader() {
     local src="${lepton}/images/rootfs/system/lib64/libinputreader.so"
     local dst="$1/images/rootfs_overlay/system/lib64/libinputreader.so"
-    local sum line offset bytes escaped="" i
+    local hex pattern skip bytes found escaped i
+    local -a at
     [[ -f "${src}" ]] || return 0
-    sum="$(sha256sum < "${src}")"
-    sum="${sum%% *}"
-    line="$(grep -m 1 "^${sum} " "${here}/libinputreader.patch" || true)"
-    if [[ -z "${line}" ]]; then
-        log "no libinputreader patch for this Lepton 14 build (${sum}); gamepad sticks will read wrong"
-        return 0
-    fi
-    read -r _ offset bytes <<< "${line}"
-    mkdir -p "${dst%/*}"
-    cp "${src}" "${dst}"
-    for ((i = 0; i < ${#bytes}; i += 2)); do
-        escaped+="\\x${bytes:i:2}"
-    done
-    printf '%b' "${escaped}" | dd of="${dst}" bs=1 seek="$((offset))" conv=notrunc status=none
+    hex="$(od -An -v -tx1 "${src}" | tr -d ' \n')"
+    while read -r pattern skip bytes; do
+        [[ -n "${pattern}" && "${pattern}" != '#'* ]] || continue
+        mapfile -t at < <(grep -obE "${pattern}" <<< "${hex}" | cut -d: -f1 | awk '$1 % 8 == 0')
+        if [[ "${#at[@]}" -ne 1 ]]; then
+            log "libinputreader patch found ${#at[@]} times in this Lepton 14 build, not once; gamepad sticks will read wrong"
+            continue
+        fi
+        [[ -f "${dst}" ]] || { mkdir -p "${dst%/*}"; cp "${src}" "${dst}"; }
+        escaped=""
+        for ((i = 0; i < ${#bytes}; i += 2)); do
+            escaped+="\\x${bytes:i:2}"
+        done
+        found=$((at[0] / 2 + skip))
+        printf '%b' "${escaped}" | dd of="${dst}" bs=1 seek="${found}" conv=notrunc status=none
+    done < "${here}/libinputreader.patch"
 }
 
 # The install folder comes from the app manifest, since Lepton 14's folder name is not fixed here.

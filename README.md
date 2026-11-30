@@ -9,10 +9,11 @@ folder and SD cards, split APKs and keeping app data between launches all carry 
 screen and the file picker fix do not, because Armada builds those for Android 11.
 
 Lepton 14's Android ignores a controller's real stick ranges, which pins the sticks and drops the
-right stick and triggers. The tool fixes this by patching a copy of `libinputreader.so` with the bytes
-in `lepton14_armada/libinputreader.patch`, and only for a Lepton 14 build listed there. Steam's
-install is left untouched. For any other build it logs a warning and leaves the library as it is, so
-after a Lepton 14 update the sticks can stop working until that file gets a line for the new build.
+right stick and triggers. The tool fixes this by patching a copy of `libinputreader.so` using
+`lepton14_armada/libinputreader.patch`. Steam's install is left untouched. The patch is found by the
+code around it, not by a fixed offset, so it survives Lepton 14 updates that only rebuild the library.
+If an update changes that code, the tool logs a warning and leaves the library as it is, and the
+sticks stop working until the patch file is updated.
 
 ## Install
 
