@@ -78,6 +78,13 @@ if armada_wrap setup_podman_mounts "gamepads and the second display"; then
             podman_mount_entry "$(prefix)/ipconfig.txt" "${IPCONFIG}" rw
         fi
 
+        # Android 14 turns its screen off after a minute without input it counts, which pauses the app.
+        printf '%s\n' \
+            'on property:sys.boot_completed=1' \
+            '    exec -- /system/bin/settings put system screen_off_timeout 2147483647' \
+            >"$(prefix)/armada_stay_awake.rc"
+        podman_mount_entry "$(prefix)/armada_stay_awake.rc" /vendor/etc/init/armada_stay_awake.rc ro
+
         # Steam Input presents every controller as a virtual pad, vendor 28de.
         local SYS_EV EV
         for SYS_EV in /sys/devices/virtual/input/input*/event*; do

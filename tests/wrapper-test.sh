@@ -167,8 +167,13 @@ printf '%s\n' \
     >"$mounts/lib/liblepton.valve.sh"
 [[ "$(MOUNTS="$mounts" bash -euo pipefail -c 'source "$1"; setup_podman_mounts' _ "$mounts/lib/liblepton.sh" 2>/dev/null)" == \
 "valve mounts
-mount $mounts/prefix/ipconfig.txt /data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt rw" ]]
+mount $mounts/prefix/ipconfig.txt /data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt rw
+mount $mounts/prefix/armada_stay_awake.rc /vendor/etc/init/armada_stay_awake.rc ro" ]]
 [[ -f "$mounts/data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt" ]]
+# Android's screen timeout is turned off once it has booted.
+[[ "$(<"$mounts/prefix/armada_stay_awake.rc")" == \
+'on property:sys.boot_completed=1
+    exec -- /system/bin/settings put system screen_off_timeout 2147483647' ]]
 
 # Whatever ports the launcher asks for, only adb is forwarded, on loopback.
 [[ "$(hooks podman run --network=pasta:-I,eth0,-t,auto,-u,auto,--no-splice x 2>/dev/null)" == \
