@@ -85,6 +85,13 @@ if armada_wrap setup_podman_mounts "gamepads and the second display"; then
             >"$(prefix)/armada_stay_awake.rc"
         podman_mount_entry "$(prefix)/armada_stay_awake.rc" /vendor/etc/init/armada_stay_awake.rc ro
 
+        # Android 14's atrace HAL aborts without tracefs, and init restarts it every 5 seconds,
+        # each time leaving a core dump on the host. Without access to tracefs, leave it out.
+        if [[ ! -r "${ARMADA_TRACEFS:-/sys/kernel/tracing}/events" ]]; then
+            : >"$(prefix)/armada_no_atrace.rc"
+            podman_mount_entry "$(prefix)/armada_no_atrace.rc" /vendor/etc/init/android.hardware.atrace@1.0-service.rc ro
+        fi
+
         # Steam Input presents every controller as a virtual pad, vendor 28de.
         local SYS_EV EV
         for SYS_EV in /sys/devices/virtual/input/input*/event*; do

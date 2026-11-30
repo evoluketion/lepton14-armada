@@ -165,10 +165,23 @@ printf '%s\n' \
     'function is_sysbake() { true; }' \
     'function setup_podman_mounts() { echo ipconfig >"$(prefix)/ipconfig.txt"; echo "valve mounts"; }' \
     >"$mounts/lib/liblepton.valve.sh"
-[[ "$(MOUNTS="$mounts" bash -euo pipefail -c 'source "$1"; setup_podman_mounts' _ "$mounts/lib/liblepton.sh" 2>/dev/null)" == \
+podman_mounts() {
+    MOUNTS="$mounts" ARMADA_TRACEFS="$1" bash -euo pipefail -c 'source "$1"; setup_podman_mounts' _ \
+        "$mounts/lib/liblepton.sh" 2>/dev/null
+}
+# The host's tracefs is readable, so Android keeps its atrace HAL.
+mkdir -p "$tmp/tracefs/events"
+[[ "$(podman_mounts "$tmp/tracefs")" == \
 "valve mounts
 mount $mounts/prefix/ipconfig.txt /data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt rw
 mount $mounts/prefix/armada_stay_awake.rc /vendor/etc/init/armada_stay_awake.rc ro" ]]
+# Without tracefs, the HAL that would abort and restart every 5 seconds is left out.
+[[ "$(podman_mounts "$tmp/no-tracefs")" == \
+"valve mounts
+mount $mounts/prefix/ipconfig.txt /data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt rw
+mount $mounts/prefix/armada_stay_awake.rc /vendor/etc/init/armada_stay_awake.rc ro
+mount $mounts/prefix/armada_no_atrace.rc /vendor/etc/init/android.hardware.atrace@1.0-service.rc ro" ]]
+[[ ! -s "$mounts/prefix/armada_no_atrace.rc" ]]
 [[ -f "$mounts/data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt" ]]
 # Android's screen timeout is turned off once it has booted.
 [[ "$(<"$mounts/prefix/armada_stay_awake.rc")" == \
