@@ -1,0 +1,10 @@
+# Patches for Lepton 14's /system/lib64/libinputreader.so, one line per known build:
+# <sha256 of Valve's file> <offset> <replacement bytes in hex>
+#
+# Lepton's Android carries Waydroid's input patch: EventHub fills every evdev axis with the
+# display's size instead of the kernel's range, and getAbsoluteAxisInfo reads the real range with
+# EVIOCGABS but returns the made-up one. A passed-through gamepad's sticks then read as pinned
+# up-left, and its right stick and triggers are dropped. Each patch returns the kernel's range.
+#
+# Lepton 14 v3.0.5, image v3.0.3 (getAbsoluteAxisInfo at 0x6e360; the ioctl's error log is reused).
+b465317059a5b1832f6a697b10210d2c67c81f77587c64a3ea00e51421d37626 0x6e58c 40faff35e80f40b9880600b9e81340b9880a00b9e81b40b9880e00b9e81740b9881200b9e81f40b9881600b931000014

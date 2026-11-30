@@ -13,6 +13,28 @@ log() {
     echo "lepton14-armada: $*" >&2
 }
 
+# Applies the patch in libinputreader.patch that matches Valve's build; see that file for why.
+patch_inputreader() {
+    local src="${lepton}/images/rootfs/system/lib64/libinputreader.so"
+    local dst="$1/images/rootfs_overlay/system/lib64/libinputreader.so"
+    local sum line offset bytes escaped="" i
+    [[ -f "${src}" ]] || return 0
+    sum="$(sha256sum < "${src}")"
+    sum="${sum%% *}"
+    line="$(grep -m 1 "^${sum} " "${here}/libinputreader.patch" || true)"
+    if [[ -z "${line}" ]]; then
+        log "no libinputreader patch for this Lepton 14 build (${sum}); gamepad sticks will read wrong"
+        return 0
+    fi
+    read -r _ offset bytes <<< "${line}"
+    mkdir -p "${dst%/*}"
+    cp "${src}" "${dst}"
+    for ((i = 0; i < ${#bytes}; i += 2)); do
+        escaped+="\\x${bytes:i:2}"
+    done
+    printf '%b' "${escaped}" | dd of="${dst}" bs=1 seek="$((offset))" conv=notrunc status=none
+}
+
 # The install folder comes from the app manifest, since Lepton 14's folder name is not fixed here.
 find_lepton() {
     local library manifest installdir libraries=("${steam_root}")
@@ -70,6 +92,7 @@ if [[ "$(cat "${tool}/.stamp" 2>/dev/null || true)" != "${stamp}" ]]; then
     # lepton sources liblepton/liblepton.sh; ours takes that name and loads Valve's.
     mv "${tool}.new/liblepton/liblepton.sh" "${tool}.new/liblepton/liblepton.valve.sh"
     cp "${here}/liblepton.sh" "${tool}.new/liblepton/liblepton.sh"
+    patch_inputreader "${tool}.new"
     # A split install makes `pm path` print a line per APK and leaves the originals behind.
     guest=("${tool}.new/images/rootfs_overlay/system/bin/cmd" "${tool}.new/images/rootfs_overlay/vendor/bin/fix_obb_symlink.sh")
     sed -E -i 's#(\$\((pm|cmd_real package) path [^|)]*[^|) ])( *)#\1 | grep "/base.apk$" | head -n 1\3#' "${guest[@]}" || true

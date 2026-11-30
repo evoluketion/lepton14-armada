@@ -119,6 +119,23 @@ run run
 [[ ! -e "$derived/marker" ]]
 cmp -s "$derived/liblepton/liblepton.sh" "$tool_dir/liblepton.sh"
 
+# Android's input library is patched only for a build libinputreader.patch knows.
+lib64="$lepton/images/rootfs/system/lib64"
+mkdir -p "$lib64"
+printf 'abcdefgh' >"$lib64/libinputreader.so"
+printf 'v3\n' >"$lepton/images/version.txt"
+run run 2>"$tmp/unknown"
+grep -q 'no libinputreader patch for this Lepton 14 build' "$tmp/unknown"
+[[ ! -e "$derived/images/rootfs_overlay/system/lib64" ]]
+[[ "$(<"$tmp/result")" == $'run\nunset' ]]
+sum="$(sha256sum <"$lib64/libinputreader.so")"
+printf '# a comment\n%s 0x2 00ff5a\n' "${sum%% *}" >"$tool_dir/libinputreader.patch"
+run run
+[[ "$(od -An -tx1 "$derived/images/rootfs_overlay/system/lib64/libinputreader.so" | tr -d ' \n')" == \
+    616200ff5a666768 ]]
+[[ "$(<"$lib64/libinputreader.so")" == abcdefgh ]]
+rm -r "$lib64"
+
 # Simultaneous cold launches all succeed and leave Steam's install alone.
 rm -rf "$tmp/data"
 pids=()
