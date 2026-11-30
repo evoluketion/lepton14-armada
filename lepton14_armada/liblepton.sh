@@ -146,6 +146,16 @@ if armada_wrap setup_mounts "home folder, SD cards and split APKs"; then
     }
 fi
 
+# A relaunch can reuse the last run's prefix, and Valve appends to its launch script, so the app
+# would start twice; Lepton then takes the first copy's death for the app exiting.
+if armada_wrap generate_app_launch_rc "a fresh app launch script"; then
+    function generate_app_launch_rc()
+    {
+        rm -f "$(prefix "${1:-}")/lepton_app_launch.rc"
+        valve_generate_app_launch_rc "$@"
+    }
+fi
+
 # Valve clears the baked app after a run under 30 seconds, which drops its folder grants.
 if armada_wrap clear_baked_app_data "keeping the baked app after an early exit"; then
     function clear_baked_app_data()

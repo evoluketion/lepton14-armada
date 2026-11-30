@@ -174,6 +174,14 @@ mount $mounts/prefix/armada_stay_awake.rc /vendor/etc/init/armada_stay_awake.rc 
 [[ "$(<"$mounts/prefix/armada_stay_awake.rc")" == \
 'on property:sys.boot_completed=1
     exec -- /system/bin/settings put system screen_off_timeout 2147483647' ]]
+# A launch script left in a reused prefix is replaced, not appended to.
+printf '%s\n' \
+    'function prefix() { echo "$MOUNTS/prefix"; }' \
+    'function generate_app_launch_rc() { echo "am start" >>"$(prefix)/lepton_app_launch.rc"; }' \
+    >"$mounts/lib/liblepton.valve.sh"
+printf 'am start\n' >"$mounts/prefix/lepton_app_launch.rc"
+MOUNTS="$mounts" bash -euo pipefail -c 'source "$1"; generate_app_launch_rc' _ "$mounts/lib/liblepton.sh" 2>/dev/null
+[[ "$(<"$mounts/prefix/lepton_app_launch.rc")" == 'am start' ]]
 
 # Whatever ports the launcher asks for, only adb is forwarded, on loopback.
 [[ "$(hooks podman run --network=pasta:-I,eth0,-t,auto,-u,auto,--no-splice x 2>/dev/null)" == \
