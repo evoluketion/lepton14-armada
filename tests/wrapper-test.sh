@@ -196,6 +196,50 @@ printf 'am start\n' >"$mounts/prefix/lepton_app_launch.rc"
 MOUNTS="$mounts" bash -euo pipefail -c 'source "$1"; generate_app_launch_rc' _ "$mounts/lib/liblepton.sh" 2>/dev/null
 [[ "$(<"$mounts/prefix/lepton_app_launch.rc")" == 'am start' ]]
 
+# An APK sharing its folder (armada-os/armada#691) runs from a folder of its own.
+stage="$tmp/stage"
+mkdir -p "$stage/lib" "$stage/home/obb" "$stage/alone" "$stage/split" "$stage/data"
+cp "$derived/liblepton/liblepton.sh" "$stage/lib/liblepton.sh"
+printf '%s\n' \
+    'APP_PATH="$APK"' \
+    'function get_apk_path() { printf %s "$APP_PATH"; }' \
+    'function is_app() { true; }' \
+    'function is_sysbake() { true; }' \
+    'function lepton_basename() { basename "$1"; }' \
+    'function setup_mounts() { echo "valve mounts $APP_PATH"; }' \
+    >"$stage/lib/liblepton.valve.sh"
+mounts_for() {
+    APK="$1" LEPTON_CONTEXT="${2:-steamlaunch-1}" XDG_DATA_HOME="$stage/data" bash -euo pipefail -c 'source "$1"; setup_mounts; echo "after $APP_PATH"' _ \
+        "$stage/lib/liblepton.sh" 2>"$stage/log"
+}
+staged="$stage/data/lepton14-armada/apks/steamlaunch-1"
+# In a folder with other files and mounts, like $HOME, the APK and its own files are linked across.
+touch "$stage/home/game.apk" "$stage/home/other.apk" "$stage/home/notes.txt" "$stage/home/obb/main.obb" "$stage/home/steam_appid.txt"
+[[ "$(mounts_for "$stage/home/game.apk")" == "valve mounts $staged/game.apk
+after $staged/game.apk" ]]
+grep -q "running $stage/home/game.apk from $staged/game.apk" "$stage/log"
+[[ "$(cd "$staged" && find . | sort | tr '\n' ' ')" == '. ./game.apk ./obb ./obb/main.obb ./steam_appid.txt ' ]]
+[[ "$(stat -c %i "$staged/game.apk")" == "$(stat -c %i "$stage/home/game.apk")" ]]
+# The previous launch's copy is replaced.
+rm "$stage/home/steam_appid.txt"
+mounts_for "$stage/home/game.apk" >/dev/null
+[[ ! -e "$staged/steam_appid.txt" ]]
+# A split set in a shared folder moves together, with its list.
+touch "$stage/split/base.apk" "$stage/split/config.apk" "$stage/split/stray.apk"
+printf 'base.apk\nconfig.apk\n' >"$stage/split/.armada-apks"
+mounts_for "$stage/split/base.apk" >/dev/null
+[[ "$(cd "$staged" && find . | sort | tr '\n' ' ')" == '. ./.armada-apks ./base.apk ./config.apk ' ]]
+# A second shortcut to the same APK gets its own folder and leaves the first one's alone.
+mounts_for "$stage/home/game.apk" steamlaunch-2 >/dev/null
+[[ -e "$stage/data/lepton14-armada/apks/steamlaunch-2/game.apk" && -e "$staged/base.apk" ]]
+# A context that isn't a plain name is never used as a folder.
+[[ "$(mounts_for "$stage/home/game.apk" ../escape)" == "valve mounts $stage/home/game.apk
+after $stage/home/game.apk" ]]
+# An APK already alone in its folder, as Armada Store installs it, stays where it is.
+touch "$stage/alone/game.apk" "$stage/alone/steam_appid.txt"
+[[ "$(mounts_for "$stage/alone/game.apk")" == "valve mounts $stage/alone/game.apk
+after $stage/alone/game.apk" ]]
+
 # Whatever ports the launcher asks for, only adb is forwarded, on loopback.
 [[ "$(hooks podman run --network=pasta:-I,eth0,-t,auto,-u,auto,--no-splice x 2>/dev/null)" == \
     'podman run --network=pasta:-I,eth0,--no-splice,-t,127.0.0.1/5555 x' ]]

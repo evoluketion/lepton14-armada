@@ -125,6 +125,12 @@ fi
 if armada_wrap setup_mounts "home folder, SD cards and split APKs"; then
     function setup_mounts()
     {
+        local STAGED
+        if is_app && STAGED="$(armada_stage_apk "$(get_apk_path)")"; then
+            armada_log "running $(get_apk_path) from ${STAGED}"
+            APP_PATH="${STAGED}"
+        fi
+
         valve_setup_mounts "$@"
 
         # Every split carries the app's id, so Valve's search can settle on one of them.
@@ -210,6 +216,42 @@ function get_app_apks()
         FILES+=("${APK_DIR}/${NAME}")
     done
     printf '%s\n' "${FILES[@]}"
+}
+
+# Valve overlays the APK's whole folder onto /data/steam_app. A folder with mounts below it, like
+# $HOME, can't be an overlay layer (armada-os/armada#691), and anything else beside the APK shows
+# up inside the app. An APK that shares its folder gets one of its own, hardlinked where it can be.
+# The folder is per launch context, so two shortcuts to the same app can run side by side.
+function armada_stage_apk()
+{
+    local APK="$1" CONTEXT="${LEPTON_CONTEXT:-}" ENTRY NAME FILES=() STAGE
+    local -A OWN=([steam_appid.txt]=1 [UECommandLine.txt]=1 [obb]=1 [.armada-apks]=1)
+    [[ "${CONTEXT}" =~ ^[A-Za-z0-9_.-]+$ ]] || return 1
+    mapfile -t FILES < <(get_app_apks "${APK}")
+    [[ "${#FILES[@]}" -gt 0 ]] || return 1
+    for ENTRY in "${FILES[@]}"; do
+        OWN["${ENTRY##*/}"]=1
+    done
+
+    local SHARED=0
+    while IFS= read -r -d '' ENTRY; do
+        NAME="${ENTRY##*/}"
+        if [[ -z "${OWN[${NAME}]:-}" ]]; then
+            SHARED=1
+            break
+        fi
+    done < <(find "${APK%/*}" -mindepth 1 -maxdepth 1 -print0)
+    [[ "${SHARED}" == 1 ]] || return 1
+
+    STAGE="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada/apks/${CONTEXT}"
+    rm -rf "${STAGE}"
+    mkdir -p "${STAGE}"
+    for NAME in "${!OWN[@]}"; do
+        ENTRY="${APK%/*}/${NAME}"
+        [[ -e "${ENTRY}" ]] || continue
+        cp -al "${ENTRY}" "${STAGE}/" 2>/dev/null || cp -a --reflink=auto "${ENTRY}" "${STAGE}/" || return 1
+    done
+    printf '%s\n' "${STAGE}/${APK##*/}"
 }
 
 if armada_wrap get_apk_path "split APKs"; then
