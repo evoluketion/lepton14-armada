@@ -153,6 +153,23 @@ hooks() {
 hooks true 2>"$tmp/skipped"
 grep -q 'has no setup_mounts' "$tmp/skipped"
 
+# Lepton's network settings also reach the path Android 13 and later read them from.
+mounts="$tmp/mounts"
+mkdir -p "$mounts/lib" "$mounts/prefix" "$mounts/data"
+cp "$derived/liblepton/liblepton.sh" "$mounts/lib/liblepton.sh"
+printf '%s\n' \
+    'function prefix() { echo "$MOUNTS/prefix"; }' \
+    'function data_mount_path() { echo "$MOUNTS/data"; }' \
+    'function podman_mount_entry() { echo "mount $1 $2 $3"; }' \
+    'function is_app() { false; }' \
+    'function is_sysbake() { true; }' \
+    'function setup_podman_mounts() { echo ipconfig >"$(prefix)/ipconfig.txt"; echo "valve mounts"; }' \
+    >"$mounts/lib/liblepton.valve.sh"
+[[ "$(MOUNTS="$mounts" bash -euo pipefail -c 'source "$1"; setup_podman_mounts' _ "$mounts/lib/liblepton.sh" 2>/dev/null)" == \
+"valve mounts
+mount $mounts/prefix/ipconfig.txt /data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt rw" ]]
+[[ -f "$mounts/data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt" ]]
+
 # Whatever ports the launcher asks for, only adb is forwarded, on loopback.
 [[ "$(hooks podman run --network=pasta:-I,eth0,-t,auto,-u,auto,--no-splice x 2>/dev/null)" == \
     'podman run --network=pasta:-I,eth0,--no-splice,-t,127.0.0.1/5555 x' ]]

@@ -68,6 +68,16 @@ if armada_wrap setup_podman_mounts "gamepads and the second display"; then
     {
         valve_setup_podman_mounts "$@"
 
+        # Android 13 moved Ethernet's settings into the Tethering module. Without Lepton's there,
+        # Android 14 takes 172.17.0.2 and pasta's adb forward to the container's real address dies.
+        local IPCONFIG=/data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt
+        local TARGET="$(data_mount_path)/${IPCONFIG#/data/}"
+        if [[ -f "$(prefix)/ipconfig.txt" ]]; then
+            mkdir -p "${TARGET%/*}"
+            touch "${TARGET}"
+            podman_mount_entry "$(prefix)/ipconfig.txt" "${IPCONFIG}" rw
+        fi
+
         # Steam Input presents every controller as a virtual pad, vendor 28de.
         local SYS_EV EV
         for SYS_EV in /sys/devices/virtual/input/input*/event*; do
