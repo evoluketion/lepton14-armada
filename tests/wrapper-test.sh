@@ -233,7 +233,8 @@ printf '%s\n' \
     'function is_app() { true; }' \
     'function is_sysbake() { true; }' \
     'function lepton_basename() { basename "$1"; }' \
-    'function setup_mounts() { echo "valve mounts $APP_PATH"; }' \
+    'function data_mount_path() { echo "$XDG_DATA_HOME/overlay"; }' \
+    'function setup_mounts() { echo "valve mounts $APP_PATH"; rm -rf "$(data_mount_path)/media/0"; }' \
     >"$stage/lib/liblepton.valve.sh"
 mounts_for() {
     APK="$1" LEPTON_CONTEXT="${2:-steamlaunch-1}" XDG_DATA_HOME="$stage/data" bash -euo pipefail -c 'source "$1"; setup_mounts; echo "after $APP_PATH"' _ \
@@ -262,6 +263,13 @@ mounts_for "$stage/home/game.apk" steamlaunch-2 >/dev/null
 # A context that isn't a plain name is never used as a folder.
 [[ "$(mounts_for "$stage/home/game.apk" ../escape)" == "valve mounts $stage/home/game.apk
 after $stage/home/game.apk" ]]
+# Android leaves its media folder without write access after a boot; the next launch still
+# replaces the media/0 link in it.
+mkdir -p "$stage/data/overlay/media"
+ln -s "$stage/home" "$stage/data/overlay/media/0"
+chmod 0550 "$stage/data/overlay/media"
+mounts_for "$stage/alone/game.apk" >/dev/null
+[[ -w "$stage/data/overlay/media" && ! -e "$stage/data/overlay/media/0" ]]
 # An APK already alone in its folder, as Armada Store installs it, stays where it is.
 touch "$stage/alone/game.apk" "$stage/alone/steam_appid.txt"
 [[ "$(mounts_for "$stage/alone/game.apk")" == "valve mounts $stage/alone/game.apk
