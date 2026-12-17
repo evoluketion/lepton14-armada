@@ -257,6 +257,17 @@ if armada_wrap setup_mounts "home folder, SD cards and split APKs"; then
             APP_PATH="${STAGED}"
         fi
 
+        # Android leaves /data/media without write access for its owner, and Valve's setup_mounts
+        # replaces the media/0 link in it on every launch: without this, every launch after the
+        # first boot fails. Android sets the folder's permissions again when it boots.
+        local MEDIA
+        if declare -F data_mount_path >/dev/null; then
+            MEDIA="$(data_mount_path)/media"
+            if [[ -d "${MEDIA}" && ! -L "${MEDIA}" && -O "${MEDIA}" && ! -w "${MEDIA}" ]]; then
+                chmod u+w "${MEDIA}"
+            fi
+        fi
+
         valve_setup_mounts "$@"
 
         # Every split carries the app's id, so Valve's search can settle on one of them.
