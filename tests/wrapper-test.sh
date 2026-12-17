@@ -273,6 +273,16 @@ after $stage/alone/game.apk" ]]
 [[ "$(hooks podman run --network=pasta:-I,eth0,-t,5555,-t,2337,--no-splice x 2>/dev/null)" == \
     'podman run --network=pasta:-I,eth0,--no-splice,-t,127.0.0.1/5555 x' ]]
 [[ "$(hooks podman run --network=none x 2>/dev/null)" == 'podman run --network=none x' ]]
+# Limits above the user's hard limits stop crun, so they are capped; the rest pass as they are.
+[[ "$(ulimit -e 0; ulimit -n 64; hooks podman run --network=none --ulimit nice=20:20 --ulimit=nice=20 \
+    --ulimit nofile=-1:4096 --ulimit nofile=32:64 --ulimit unknown=9 x 2>"$tmp/limits")" == \
+    'podman run --network=none --ulimit nice=0:0 --ulimit=nice=0 --ulimit nofile=64:64 --ulimit nofile=32:64 --ulimit unknown=9 x' ]]
+[[ "$(grep -c 'asking for' "$tmp/limits")" == 3 ]]
+# A second mount at a path already mounted stops podman, so the first one stays.
+[[ "$(hooks podman run --network=none --mount type=bind,source=/a,destination=/d,rw \
+    --mount=type=bind,src=/b,dst=/d --mount type=tmpfs,target=/e x 2>"$tmp/dupes")" == \
+    'podman run --network=none --mount type=bind,source=/a,destination=/d,rw --mount type=tmpfs,target=/e x' ]]
+grep -q '/d is already mounted' "$tmp/dupes"
 [[ "$(hooks podman ps -a 2>/dev/null)" == 'podman ps -a' ]]
 # Network arguments it does not recognise stop the launch.
 for arguments in 'x' '--network host x' '--network=pasta:-t,auto -p 5555:5555 x'; do
@@ -283,6 +293,53 @@ for arguments in 'x' '--network host x' '--network=pasta:-t,auto -p 5555:5555 x'
     fi
     grep -q 'refusing to start the container' "$tmp/refused"
 done
+
+# A container podman could not create or start ends the launch instead of leaving Steam on its logo:
+# the leftover container goes, and Valve's wait for its creation is released.
+mkdir -p "$tmp/failbin"
+printf '%s\n' '#!/usr/bin/env bash' \
+    'echo "podman $*" >>"$PODMAN_LOG"' \
+    'case "$1" in' \
+    '    run) exit "$RUN_EXIT" ;;' \
+    '    container) [[ -n "$STATE" ]] || exit 125; echo "$STATE" ;;' \
+    'esac' >"$tmp/failbin/podman"
+chmod +x "$tmp/failbin/podman"
+launch() {
+    : >"$tmp/podman.log"
+    sleep 30 &
+    waiter=$!
+    env PATH="$tmp/failbin:$PATH" PODMAN_LOG="$tmp/podman.log" RUN_EXIT="$1" STATE="$2" \
+        WAIT_CONTAINER_CREATION_PID="$waiter" \
+        bash -euo pipefail -c 'source "$1"; shift; "$@"' _ "$derived/liblepton/liblepton.sh" \
+        podman run "${@:3}" --name lepton-x x 2>"$tmp/launch" || true
+}
+ended() {
+    local status=0
+    wait "$waiter" || status=$?
+    [[ "$status" == 143 ]] && grep -q 'ending the launch' "$tmp/launch"
+}
+carried_on() {
+    kill -0 "$waiter" && ! grep -q 'ending the launch' "$tmp/launch"
+    kill "$waiter"
+    wait "$waiter" || true
+}
+# Created but never started, as when crun refused the nice limit.
+launch 126 created --network=none
+ended
+grep -q 'could not start the container (exit status 126)' "$tmp/launch"
+grep -qx 'podman rm -fi lepton-x' "$tmp/podman.log"
+# Never created, as with the second mount at one path.
+launch 125 '' --network=none
+ended
+# A container that ran and then stopped is Valve's to handle, whatever its exit status.
+launch 137 exited --network=none
+carried_on
+launch 126 exited --network=none
+carried_on
+# Arguments this wrapper refuses end the launch too.
+launch 0 '' --network host
+ended
+! grep -q '^podman run' "$tmp/podman.log"
 
 # A split set installs together and is tracked as one; a lone APK goes through as it came.
 [[ "$(hooks get_apk_path 2>/dev/null)" == "$tmp/app/base.apk" ]]

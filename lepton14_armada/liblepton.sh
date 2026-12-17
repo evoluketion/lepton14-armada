@@ -17,6 +17,109 @@ function armada_wrap()
     eval "valve_$(declare -f "$1")"
 }
 
+# A --ulimit value capped at the user's hard limit. Rootless podman can't raise it, and crun then
+# refuses to start the container: Lepton 3.3.11 asks for nice=20:20 where Armada allows 0.
+# /proc/self/limits gives the limits in podman's units, where bash's ulimit counts some in KiB.
+function armada_ulimit()
+{
+    local NAME="${1%%=*}" VALUE="${1#*=}" ROW MAX PART CAPPED=()
+    case "${NAME}" in
+        as) ROW="Max address space" ;;
+        core) ROW="Max core file size" ;;
+        cpu) ROW="Max cpu time" ;;
+        data) ROW="Max data size" ;;
+        fsize) ROW="Max file size" ;;
+        locks) ROW="Max file locks" ;;
+        memlock) ROW="Max locked memory" ;;
+        msgqueue) ROW="Max msgqueue size" ;;
+        nice) ROW="Max nice priority" ;;
+        nofile) ROW="Max open files" ;;
+        nproc) ROW="Max processes" ;;
+        rss) ROW="Max resident set" ;;
+        rtprio) ROW="Max realtime priority" ;;
+        rttime) ROW="Max realtime timeout" ;;
+        sigpending) ROW="Max pending signals" ;;
+        stack) ROW="Max stack size" ;;
+        *) printf '%s' "$1"; return ;;
+    esac
+    MAX="$(sed -n "s/^${ROW}  *[^ ][^ ]*  *\([^ ][^ ]*\).*/\1/p" /proc/self/limits)"
+    if [[ ! "${MAX}" =~ ^[0-9]+$ ]]; then
+        printf '%s' "$1"
+        return
+    fi
+    for PART in "${VALUE%%:*}" "${VALUE#*:}"; do
+        if [[ "${PART}" == -1 ]] || { [[ "${PART}" =~ ^[0-9]+$ ]] && (( PART > MAX )); }; then
+            PART="${MAX}"
+        elif [[ ! "${PART}" =~ ^[0-9]+$ ]]; then
+            printf '%s' "$1"
+            return
+        fi
+        CAPPED+=("${PART}")
+    done
+    local RESULT="${NAME}=${CAPPED[0]}"
+    [[ "${VALUE}" != *:* ]] || RESULT+=":${CAPPED[1]}"
+    [[ "${RESULT}" == "$1" ]] || armada_log "the user's hard ${NAME} limit is ${MAX}; asking for ${RESULT} instead of $1"
+    printf '%s' "${RESULT}"
+}
+
+# The path a --mount value mounts at.
+function armada_mount_destination()
+{
+    local FIELD FIELDS
+    IFS=, read -ra FIELDS <<< "$1"
+    for FIELD in "${FIELDS[@]}"; do
+        case "${FIELD}" in
+            destination=*|dst=*|target=*)
+                printf '%s' "${FIELD#*=}"
+                return
+                ;;
+        esac
+    done
+}
+
+# Takes one podman run option's value: sets REPLY to the value to pass on, or fails to leave it out.
+# Uses podman's NAME and DESTS.
+function armada_option()
+{
+    REPLY="$2"
+    case "$1" in
+        --name)
+            NAME="$2"
+            ;;
+        --ulimit)
+            REPLY="$(armada_ulimit "$2")"
+            ;;
+        --mount)
+            # Podman refuses two mounts at one path. When Lepton takes over a mount Armada adds,
+            # as 3.3.11 did with the Tethering ipconfig.txt, the first one stays.
+            local DEST="$(armada_mount_destination "$2")"
+            if [[ -n "${DEST}" && -n "${DESTS[${DEST}]:-}" ]]; then
+                armada_log "${DEST} is already mounted; leaving out the second mount there"
+                return 1
+            fi
+            [[ -z "${DEST}" ]] || DESTS["${DEST}"]=1
+            ;;
+    esac
+}
+
+# Whether the container is missing or was created but never started.
+function armada_never_started()
+{
+    local STATE
+    STATE="$(command podman container inspect -f '{{ .State.Status }}' "$1" 2>/dev/null)" || return 0
+    [[ "${STATE}" == created || "${STATE}" == configured || "${STATE}" == initialized ]]
+}
+
+# Valve's launcher runs podman in the background and only waits for the container to be created
+# and to boot, so a container podman refused left Steam on its logo. Without the container, the
+# boot wait ends and the launcher tears down and exits, as for a container that stops while booting.
+function armada_end_launch()
+{
+    armada_log "ending the launch"
+    [[ -z "$1" ]] || command podman rm -fi "$1" >/dev/null 2>&1 || true
+    [[ -z "${WAIT_CONTAINER_CREATION_PID:-}" ]] || kill "${WAIT_CONTAINER_CREATION_PID}" 2>/dev/null || true
+}
+
 # Automatic forwarding publishes every container port on all host addresses, and adb accepts anyone.
 function podman()
 {
@@ -24,9 +127,22 @@ function podman()
         command podman "$@"
         return
     fi
-    local ARG PORT ARGS=() NETWORKS=0
-    for ARG in "$@"; do
+    local IN=("$@") ARGS=() NAME= ARG PORT NETWORKS=0 RET=0 I REPLY
+    local -A DESTS=()
+    for (( I = 0; I < ${#IN[@]}; I++ )); do
+        ARG="${IN[I]}"
         case "${ARG}" in
+            --name|--ulimit|--mount)
+                if (( I + 1 < ${#IN[@]} )); then
+                    I=$((I + 1))
+                    armada_option "${ARG}" "${IN[I]}" && ARGS+=("${ARG}" "${REPLY}")
+                    continue
+                fi
+                ;;
+            --name=*|--ulimit=*|--mount=*)
+                armada_option "${ARG%%=*}" "${ARG#*=}" && ARGS+=("${ARG%%=*}=${REPLY}")
+                continue
+                ;;
             --network=none)
                 NETWORKS=$((NETWORKS + 1))
                 ;;
@@ -35,12 +151,14 @@ function podman()
                 PORT="$(adb_port)"
                 if [[ ! "${PORT}" =~ ^[0-9]+$ ]]; then
                     armada_log "no adb port; refusing to start the container"
+                    armada_end_launch "${NAME}"
                     return 1
                 fi
                 ARG="$(sed -E 's/,(-[tuTU]|--(tcp|udp)-ports),[^,]+//g' <<< "${ARG}"),-t,127.0.0.1/${PORT}"
                 ;;
             --network|--network=*|--net|--net=*|-p|-p=*|--publish|--publish=*|-P|--publish-all|--publish-all=*)
                 armada_log "unexpected podman argument ${ARG}; refusing to start the container"
+                armada_end_launch "${NAME}"
                 return 1
                 ;;
         esac
@@ -48,9 +166,16 @@ function podman()
     done
     if [[ "${NETWORKS}" != 1 ]]; then
         armada_log "expected one --network argument, found ${NETWORKS}; refusing to start the container"
+        armada_end_launch "${NAME}"
         return 1
     fi
-    command podman "${ARGS[@]}"
+    command podman "${ARGS[@]}" || RET=$?
+    # 125 to 127 are podman's and the runtime's own failures, not the container's exit status.
+    if (( RET >= 125 && RET <= 127 )) && armada_never_started "${NAME}"; then
+        armada_log "podman could not start the container (exit status ${RET})"
+        armada_end_launch "${NAME}"
+    fi
+    return "${RET}"
 }
 
 # SDL ignores Steam's virtual gamepad unless Steam's hint for it reaches the game.
@@ -70,6 +195,7 @@ if armada_wrap setup_podman_mounts "gamepads and the second display"; then
 
         # Android 13 moved Ethernet's settings into the Tethering module. Without Lepton's there,
         # Android 14 takes 172.17.0.2 and pasta's adb forward to the container's real address dies.
+        # Lepton 3.3.11 mounts it there itself; podman() then leaves this one out.
         local IPCONFIG=/data/misc/apexdata/com.android.tethering/misc/ethernet/ipconfig.txt
         local TARGET="$(data_mount_path)/${IPCONFIG#/data/}"
         if [[ -f "$(prefix)/ipconfig.txt" ]]; then
