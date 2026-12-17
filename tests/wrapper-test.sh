@@ -327,7 +327,11 @@ ended() {
     [[ "$status" == 143 ]] && grep -q 'ending the launch' "$tmp/launch"
 }
 carried_on() {
-    kill -0 "$waiter" && ! grep -q 'ending the launch' "$tmp/launch"
+    kill -0 "$waiter"
+    if grep -q 'ending the launch' "$tmp/launch"; then
+        echo 'a container that ran ended the launch' >&2
+        exit 1
+    fi
     kill "$waiter"
     wait "$waiter" || true
 }
@@ -347,7 +351,7 @@ carried_on
 # Arguments this wrapper refuses end the launch too.
 launch 0 '' --network host
 ended
-! grep -q '^podman run' "$tmp/podman.log"
+if grep -q '^podman run' "$tmp/podman.log"; then exit 1; fi
 
 # A split set installs together and is tracked as one; a lone APK goes through as it came.
 [[ "$(hooks get_apk_path 2>/dev/null)" == "$tmp/app/base.apk" ]]
