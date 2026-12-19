@@ -223,6 +223,19 @@ printf 'am start\n' >"$mounts/prefix/lepton_app_launch.rc"
 MOUNTS="$mounts" bash -euo pipefail -c 'source "$1"; generate_app_launch_rc' _ "$mounts/lib/liblepton.sh" 2>/dev/null
 [[ "$(<"$mounts/prefix/lepton_app_launch.rc")" == 'am start' ]]
 
+# An app's container shows all of Android, so the file picker over the app is visible; others are left alone.
+printf '%s\n' \
+    'function props_file() { echo "$MOUNTS/prefix/lepton.prop"; }' \
+    'function is_app() { [[ "$APP" == 1 ]]; }' \
+    'function setup_props() { echo valve=1 >"$(props_file)"; }' \
+    >"$mounts/lib/liblepton.valve.sh"
+props_for() {
+    MOUNTS="$mounts" APP="$1" bash -euo pipefail -c 'source "$1"; setup_props' _ "$mounts/lib/liblepton.sh" 2>/dev/null
+    cat "$mounts/prefix/lepton.prop"
+}
+[[ "$(props_for 1)" == $'valve=1\nro.sf.lcd_density=320\nlepton.show_full_ui=true\nwaydroid.background_start=false' ]]
+[[ "$(props_for 0)" == $'valve=1\nro.sf.lcd_density=320' ]]
+
 # An APK sharing its folder (armada-os/armada#691) runs from a folder of its own.
 stage="$tmp/stage"
 mkdir -p "$stage/lib" "$stage/home/obb" "$stage/alone" "$stage/split" "$stage/data"

@@ -234,7 +234,7 @@ if armada_wrap setup_podman_mounts "gamepads and the second display"; then
     }
 fi
 
-if armada_wrap setup_props "phone density and the second display"; then
+if armada_wrap setup_props "phone density, the second display and other apps' windows"; then
     function setup_props()
     {
         valve_setup_props "$@"
@@ -242,6 +242,11 @@ if armada_wrap setup_props "phone density and the second display"; then
         local PROPS_FILE="$(props_file)"
         # Without a density the display HAL falls back to 180 dpi and Android's own UI is half size.
         echo "ro.sf.lcd_density=320" >> "${PROPS_FILE}"
+        # Showing only the app's windows, Lepton 14 stops updating the screen when another app's window
+        # covers them, such as the file picker. These show all of Android, as in Valve's dev containers.
+        if is_app; then
+            printf '%s\n' lepton.show_full_ui=true waydroid.background_start=false >> "${PROPS_FILE}"
+        fi
         if armada_ext_display && grep -q '^waydroid.wayland_display=' "${PROPS_FILE}"; then
             echo "waydroid.wayland_display_ext=wayland-1" >> "${PROPS_FILE}"
         fi
