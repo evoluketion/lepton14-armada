@@ -19,6 +19,9 @@ Lepton 14 normally shows only the app's own windows, and the screen freezes when
 covers them, such as Android's file picker or Settings. The tool shows all of Android instead, as Valve's
 development containers do, so Android's status and navigation bars can appear over an app.
 
+Apps that request All files access get it at every launch. They can then read and change your home
+folder and SD cards, and turning it off in Android only lasts until the next launch.
+
 ## Install
 
 1. Install Lepton 14 from a desktop terminal: `steam steam://install/5181730`
