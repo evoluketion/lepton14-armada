@@ -311,6 +311,18 @@ if armada_wrap generate_app_launch_rc "a fresh app launch script"; then
     }
 fi
 
+# Lepton's own grants at install leave All files access off, and turning it on in Android's Settings was
+# not saved for the next launch. So it is set before every start, for apps that request it.
+if armada_wrap run_app_commands "All files access"; then
+    function run_app_commands()
+    {
+        local APP="${1:-$(get_app_id)}"
+        local OP=MANAGE_EXTERNAL_STORAGE
+        printf '%s\n' "if dumpsys package ${APP} | grep -q android.permission.${OP}; then appops set --uid ${APP} ${OP} allow; fi"
+        valve_run_app_commands "$@"
+    }
+fi
+
 # Valve clears the baked app after a run under 30 seconds, which drops its folder grants.
 if armada_wrap clear_baked_app_data "keeping the baked app after an early exit"; then
     function clear_baked_app_data()

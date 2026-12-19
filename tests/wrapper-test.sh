@@ -236,6 +236,32 @@ props_for() {
 [[ "$(props_for 1)" == $'valve=1\nro.sf.lcd_density=320\nlepton.show_full_ui=true\nwaydroid.background_start=false' ]]
 [[ "$(props_for 0)" == $'valve=1\nro.sf.lcd_density=320' ]]
 
+# An app that asks for All files access has it before it starts, whether Lepton names the app or not.
+printf '%s\n' \
+    'function get_app_id() { echo own.app; }' \
+    'function run_app_commands() { printf %s "am start -S ${1:-$(get_app_id)}/${2:-.Main}"; }' \
+    >"$mounts/lib/liblepton.valve.sh"
+mkdir -p "$tmp/android"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "$REQUESTED"' >"$tmp/android/dumpsys"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "appops $*"; exit "${APPOPS_EXIT:-0}"' >"$tmp/android/appops"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "am $*"' >"$tmp/android/am"
+chmod +x "$tmp/android/"*
+start_app() {
+    local commands
+    commands="$(bash -euo pipefail -c 'source "$1"; shift; run_app_commands "$@"' _ "$mounts/lib/liblepton.sh" "$@" 2>/dev/null)"
+    PATH="$tmp/android:$PATH" sh -c "$commands"
+}
+all_files='      android.permission.MANAGE_EXTERNAL_STORAGE'
+[[ "$(REQUESTED="$all_files" start_app)" == \
+"appops set --uid own.app MANAGE_EXTERNAL_STORAGE allow
+am start -S own.app/.Main" ]]
+[[ "$(REQUESTED="$all_files" start_app other.app .Other)" == \
+"appops set --uid other.app MANAGE_EXTERNAL_STORAGE allow
+am start -S other.app/.Other" ]]
+# Any other app starts without it, and a grant that fails does not stop the start.
+[[ "$(REQUESTED='      android.permission.INTERNET' start_app)" == 'am start -S own.app/.Main' ]]
+[[ "$(REQUESTED="$all_files" APPOPS_EXIT=1 start_app)" == *$'\nam start -S own.app/.Main' ]]
+
 # An APK sharing its folder (armada-os/armada#691) runs from a folder of its own.
 stage="$tmp/stage"
 mkdir -p "$stage/lib" "$stage/home/obb" "$stage/alone" "$stage/split" "$stage/data"
