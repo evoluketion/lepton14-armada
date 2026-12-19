@@ -6,7 +6,7 @@ with Steam's Lepton 14 (app 5181730) instead of the Android 11 Lepton that Armad
 
 It is Armada's `lepton-armada` wrapper, pointed at Lepton 14: controllers, phone density, the home
 folder and SD cards, split APKs and keeping app data between launches all carry over. The second
-screen and the file picker fix do not, because Armada builds those for Android 11.
+screen and Armada's own file picker build do not, because Armada builds those for Android 11.
 
 Lepton 14's Android ignores a controller's real stick ranges, which pins the sticks and drops the
 right stick and triggers. The tool fixes this by patching a copy of `libinputreader.so` using
@@ -14,6 +14,10 @@ right stick and triggers. The tool fixes this by patching a copy of `libinputrea
 code around it, not by a fixed offset, so it survives Lepton 14 updates that only rebuild the library.
 If an update changes that code, the tool logs a warning and leaves the library as it is, and the
 sticks stop working until the patch file is updated.
+
+Lepton 14 normally shows only the app's own windows, and the screen freezes when another app's window
+covers them, such as Android's file picker or Settings. The tool shows all of Android instead, as Valve's
+development containers do, so Android's status and navigation bars can appear over an app.
 
 ## Install
 
