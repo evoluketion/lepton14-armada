@@ -4,13 +4,24 @@ set -euo pipefail
 LEPTON_APPID=5181730
 here="${BASH_SOURCE[0]%/*}"
 steam_root="${HOME}/.local/share/Steam"
-tool="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada/tool"
+data="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada"
+tool="${data}/tool"
 
 # Everything the copy below reads from Steam's install.
 required=(lepton liblepton/liblepton.sh version.txt images/rootfs images/rootfs_overlay images/version.txt sysbake sysbake.xattrs)
 
+# Steam drops a tool's output in game mode, so messages are also kept in launch.log, trimmed to the
+# last 200 lines.
 log() {
+    local file="${data}/launch.log"
     echo "lepton14-armada: $*" >&2
+    {
+        mkdir -p "${data}" &&
+            printf '%s %s\n' "$(date '+%F %T')" "$*" >>"${file}" &&
+            if [[ "$(wc -l <"${file}")" -gt 200 ]]; then
+                tail -n 200 "${file}" >"${file}.new" && mv "${file}.new" "${file}"
+            fi
+    } 2>/dev/null || true
 }
 
 # Applies the patches in libinputreader.patch to a copy of Valve's library; see that file for why.
@@ -39,6 +50,7 @@ patch_inputreader() {
 }
 
 # The install folder comes from the app manifest, since Lepton 14's folder name is not fixed here.
+# Sets steam_lepton and steam_manifest.
 find_lepton() {
     local library manifest installdir libraries=("${steam_root}")
     local vdf="${steam_root}/steamapps/libraryfolders.vdf"
@@ -52,14 +64,103 @@ find_lepton() {
         [[ -f "${manifest}" ]] || continue
         installdir="$(sed -n 's/^[[:space:]]*"installdir"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "${manifest}" | head -n 1)"
         if [[ -n "${installdir}" && -d "${library}/steamapps/common/${installdir}" ]]; then
-            printf '%s\n' "${library}/steamapps/common/${installdir}"
+            steam_lepton="${library}/steamapps/common/${installdir}"
+            steam_manifest="${manifest}"
             return 0
         fi
     done
     return 1
 }
 
-if ! lepton="$(find_lepton)"; then
+# Whether a Lepton 14 folder has everything the copy below reads.
+complete() {
+    local path
+    for path in "${required[@]}"; do
+        [[ -e "$1/${path}" ]] || return 1
+    done
+}
+
+# Whether a Lepton 14 folder is the build named in tested-lepton.
+tested() {
+    [[ "$(cat "$1/version.txt" 2>/dev/null)" == "${tested_version}" &&
+        "$(cat "$1/images/version.txt" 2>/dev/null)" == "${tested_images}" ]]
+}
+
+# Steam is not installing or updating Lepton 14: its manifest's StateFlags is 4, fully installed.
+settled() {
+    grep -Eq '^[[:space:]]*"StateFlags"[[:space:]]*"4"[[:space:]]*$' "${steam_manifest}"
+}
+
+# Copies Steam's install to the tested copy's folder. A copy that Steam changed underneath, or that
+# could not finish, is thrown away; the folder only ever appears complete.
+keep_tested() {
+    local partial="${pin%/*}/.${pin##*/}.partial"
+    rm -rf "${partial}" && mkdir -p "${partial}" || return 1
+    # On btrfs the copy shares Steam's data only when both folders have the same copy-on-write
+    # setting, and Steam turns it off for its libraries. Files take the setting of their folder.
+    if [[ "$(lsattr -d "${steam_lepton}" 2>/dev/null)" =~ ^[^[:space:]]*C ]]; then
+        chattr +C "${partial}" 2>/dev/null || true
+    fi
+    log "keeping a copy of Lepton 14 ${tested_version} at ${pin}"
+    if cp -a --reflink=auto "${steam_lepton}/." "${partial}/" 2>/dev/null &&
+        complete "${partial}" && tested "${partial}" && tested "${steam_lepton}" && settled; then
+        mv -T "${partial}" "${pin}" && return 0
+    fi
+    rm -rf "${partial}"
+    return 1
+}
+
+# The Lepton 14 build this release was tested with, kept apart from Steam's install so a Steam
+# update cannot change it.
+tested_version="" tested_images=""
+while read -r key value _; do
+    case "${key}" in
+        version) tested_version="${value}" ;;
+        images) tested_images="${value}" ;;
+    esac
+done < <(cat "${here}/tested-lepton" 2>/dev/null || true)
+pin=""
+if [[ -n "${tested_version}" && -n "${tested_images}" ]]; then
+    pin="${data}/lepton/${tested_version}-${tested_images}"
+fi
+
+steam_lepton="" steam_manifest=""
+find_lepton || true
+
+# Simultaneous first launches would otherwise build the copies on top of each other.
+mkdir -p "${data}"
+exec {lock}>"${data}/.lock"
+flock "${lock}"
+
+if [[ -n "${pin}" && -e "${pin}" ]] && ! complete "${pin}"; then
+    log "the copy of Lepton 14 ${tested_version} at ${pin} is incomplete; removing it"
+    rm -rf "${pin}"
+fi
+
+lepton=""
+if [[ -n "${pin}" ]] && complete "${pin}"; then
+    lepton="${pin}"
+elif [[ -n "${steam_lepton}" ]]; then
+    lepton="${steam_lepton}"
+    if [[ -n "${pin}" ]] && tested "${steam_lepton}" && settled; then
+        if keep_tested; then
+            lepton="${pin}"
+        else
+            log "could not copy Lepton 14 ${tested_version} to ${pin}; running Steam's install"
+        fi
+    elif [[ -n "${pin}" ]] && ! tested "${steam_lepton}"; then
+        log "Steam's Lepton 14 is $(cat "${steam_lepton}/version.txt" 2>/dev/null) (image" \
+            "$(cat "${steam_lepton}/images/version.txt" 2>/dev/null)), not the tested ${tested_version}" \
+            "(image ${tested_images}); running it untested"
+    fi
+fi
+
+# Copies of builds an earlier release was tested with are no longer used.
+if [[ -n "${pin}" && "${lepton}" == "${pin}" ]]; then
+    find "${pin%/*}" -mindepth 1 -maxdepth 1 ! -path "${pin}" -exec rm -rf {} + 2>/dev/null || true
+fi
+
+if [[ -z "${lepton}" ]]; then
     log "Steam's Lepton 14 (app ${LEPTON_APPID}) is not installed"
     if [[ -p "${HOME}/.steam/steam.pipe" ]]; then
         timeout 2 bash -c 'printf "steam://install/%s\n" "$1" > "$2"' _ \
@@ -77,12 +178,7 @@ if [[ "${#missing[@]}" -gt 0 ]]; then
     exit 1
 fi
 
-# Simultaneous first launches would otherwise build the copy on top of each other.
-mkdir -p "${tool%/*}"
-exec {lock}>"${tool%/*}/.lock"
-flock "${lock}"
-
-# Only the launcher scripts are copied; the Android image stays in Steam's install.
+# Only the launcher scripts are copied; the Android image stays in the Lepton 14 folder in use.
 stamp="${lepton} $(< "${lepton}/version.txt") $(< "${lepton}/images/version.txt") $(find "${here}" -type f -exec sha256sum {} + | sort | sha256sum)"
 if [[ "$(cat "${tool}/.stamp" 2>/dev/null || true)" != "${stamp}" ]]; then
     rm -rf "${tool}.new"

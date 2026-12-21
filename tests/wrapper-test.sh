@@ -16,6 +16,8 @@ trap cleanup EXIT
 # The tool directory as it is unpacked into compatibilitytools.d.
 tool_dir="$tmp/tooldir"
 cp -a "$TOOL" "$tool_dir"
+# The tested build is covered on its own below; until then Steam's install runs as it is.
+rm "$tool_dir/tested-lepton"
 
 # Steam's Lepton 14 install, in a second library under a folder name only its manifest gives.
 steamapps="$tmp/home/.local/share/Steam/steamapps"
@@ -145,6 +147,96 @@ inputreader efghefgh
 grep -q 'found 2 times' "$tmp/inputreader"
 [[ ! -e "$patched" ]]
 rm -r "$lib64"
+
+# The build named in tested-lepton is copied once Steam has it fully installed, and that copy runs
+# from then on, whatever Steam's install becomes.
+manifest="$library/steamapps/appmanifest_5181730.acf"
+installed_manifest() {
+    printf '"AppState"\n{\n\t"appid"\t\t"5181730"\n\t"StateFlags"\t\t"%s"\n\t"installdir"\t\t"Lepton 14"\n}\n' \
+        "$1" >"$manifest"
+}
+pins="$tmp/data/lepton14-armada/lepton"
+pin="$pins/vT-vI"
+printf '# comment\nversion vT\nimages vI\ndepot 1 2\n' >"$tool_dir/tested-lepton"
+lepton_version() {
+    printf '%s\n' "$1" >"$lepton/version.txt"
+    printf '%s\n' "$2" >"$lepton/images/version.txt"
+}
+uses() {
+    [[ "$(readlink "$derived/images/rootfs")" == "$1/images/rootfs" ]]
+}
+# Steam's install is another build: it runs, untested, and nothing is copied.
+installed_manifest 4
+lepton_version vU vI
+run run 2>"$tmp/log"
+grep -q "Steam's Lepton 14 is vU (image vI), not the tested vT (image vI); running it untested" "$tmp/log"
+# Messages are also kept in launch.log, since Steam drops them in game mode.
+grep -Eq "^[0-9-]{10} [0-9:]{8} Steam's Lepton 14 is vU .*running it untested$" "$tmp/data/lepton14-armada/launch.log"
+uses "$lepton"
+[[ ! -e "$pins" ]]
+# Steam is installing or updating the tested build: it is not copied yet.
+lepton_version vT vI
+installed_manifest 1026
+run run 2>"$tmp/log"
+uses "$lepton"
+[[ ! -e "$pin" && ! -s "$tmp/log" ]]
+# A copy that cannot be made leaves Steam's install running.
+installed_manifest 4
+mkdir -p "$tmp/data/lepton14-armada"
+: >"$pins"
+run run 2>"$tmp/log"
+grep -q "could not copy Lepton 14 vT" "$tmp/log"
+uses "$lepton"
+rm "$pins"
+# Fully installed: copied whole, then run, with the patched files built from the copy.
+mkdir -p "$pins/vOld-vOld"
+run run 2>"$tmp/log"
+grep -q "keeping a copy of Lepton 14 vT at $pin" "$tmp/log"
+[[ "$(<"$tmp/result")" == $'run\nunset' ]]
+uses "$pin"
+diff -r "$lepton" "$pin"
+[[ -x "$pin/lepton" ]]
+[[ "$(<"$derived/images/rootfs_overlay/system/valve")" == 'valve file' ]]
+[[ "$(ls -A "$pins")" == "vT-vI" ]]
+# Steam's update to another build, and then its removal, change nothing.
+lepton_version vU vU
+printf 'new valve file\n' >"$lepton/images/rootfs_overlay/system/valve"
+run run 2>"$tmp/log"
+uses "$pin"
+[[ ! -s "$tmp/log" && "$(<"$pin/version.txt")" == vT ]]
+[[ "$(<"$derived/images/rootfs_overlay/system/valve")" == 'valve file' ]]
+mv "$manifest" "$tmp/manifest.away"
+run run 2>"$tmp/log"
+uses "$pin"
+[[ ! -s "$tmp/log" ]]
+# A damaged copy is removed and, once Steam has the tested build again, made anew.
+rm "$pin/images/version.txt"
+run run 2>"$tmp/log" && exit 1
+grep -q "is incomplete; removing it" "$tmp/log"
+grep -q "is not installed" "$tmp/log"
+[[ ! -e "$pin" ]]
+mv "$tmp/manifest.away" "$manifest"
+lepton_version vT vI
+run run 2>/dev/null
+uses "$pin"
+# Without tested-lepton, Steam's install runs as before.
+rm -r "$pins" "$tool_dir/tested-lepton"
+printf 'valve file\n' >"$lepton/images/rootfs_overlay/system/valve"
+run run 2>"$tmp/log"
+uses "$lepton"
+[[ ! -s "$tmp/log" && ! -e "$pins" ]]
+
+# launch.log keeps only its last 200 lines.
+launch_log="$tmp/data/lepton14-armada/launch.log"
+seq 1 250 >"$launch_log"
+lepton_version vU vI
+printf 'version vT\nimages vI\n' >"$tool_dir/tested-lepton"
+run run 2>/dev/null
+[[ "$(wc -l <"$launch_log")" -eq 200 && "$(head -n 1 "$launch_log")" == 52 ]]
+tail -n 1 "$launch_log" | grep -q "running it untested"
+rm "$tool_dir/tested-lepton"
+printf 'v2\n' >"$lepton/version.txt"
+printf 'v2\n' >"$lepton/images/version.txt"
 
 # Simultaneous cold launches all succeed and leave Steam's install alone.
 rm -rf "$tmp/data"
