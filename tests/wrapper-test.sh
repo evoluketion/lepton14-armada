@@ -31,13 +31,14 @@ mkdir -p "$lepton/liblepton" "$lepton/images/rootfs" "$lepton/sysbake" \
     "$lepton/images/rootfs_overlay/system/bin" "$lepton/images/rootfs_overlay/vendor/bin"
 # Enough of Valve's library for the wrappers to load around.
 printf '%s\n' \
-    'ADB=adb' \
     'APP_DIR="${STEAM_COMPAT_INSTALL_PATH:-/foo}"' \
     'APP_PATH=' \
     'function println() { echo "$@"; }' \
     'function adb_port() { echo 5555; }' \
     'function get_apk_path() { [[ -n "$APP_PATH" ]] || APP_PATH="$(compgen -G "$APP_DIR/*.apk")"; printf %s "$APP_PATH"; }' \
     'function extract_app_hash() { echo one-apk; }' \
+    'function extract_app_id() { echo "id of ${1:-$(get_apk_path)}"; }' \
+    'function podman_attach() { echo "attach $*"; }' \
     'function clear_baked_app_data() { echo "cleared: $1"; }' \
     'function app_workdir() { echo "$WORK/app_workdir"; }' \
     'function data_workdir() { echo "$WORK/data_workdir"; }' \
@@ -77,7 +78,13 @@ cmp -s "$derived/liblepton/liblepton.valve.sh" "$lepton/liblepton/liblepton.sh"
 '    APP_PATH=$(pm path "$package" | grep "/base.apk$" | head -n 1)
     APP_PATH="$(cmd_real package path ${APP_ID} | grep "/base.apk$" | head -n 1)"
     # the pm path after installing
-    find /data/steam_app -maxdepth 1 -type f -name '"'*.apk'"' -delete
+    for APK in "${APP_PATH}"/split_*.apk; do
+        [ -L "${APK}" ] || continue
+        ORIGINAL="$(readlink "${APK}")"
+        rm "${APK}"
+        [ "${ORIGINAL}" = "/data/steam_app/${APK##*/}" ] || mv "${ORIGINAL}" "/data/steam_app/${APK##*/}"
+    done
+    find /data/steam_app -maxdepth 1 -type f -name "*.apk" ! -name base.apk ! -name "split_*.apk" -delete
     mv "${APP_PATH}"/* /data/steam_app/' ]]
 [[ "$(<"$derived/images/rootfs_overlay/vendor/bin/fix_obb_symlink.sh")" == \
     'APP_PATH="$(pm path ${APP_ID} | grep "/base.apk$" | head -n 1 | sed "s/^package://g")";' ]]
@@ -255,16 +262,14 @@ done
 [[ ! -e "$lepton/images/rootfs/rootfs" && ! -L "$lepton/images/rootfs/rootfs" ]]
 cmp -s "$derived/liblepton/liblepton.sh" "$tool_dir/liblepton.sh"
 
-# The wrappers, around the stand-in library and stand-in podman and adb.
+# The wrappers, around the stand-in library and stand-in podman.
 mkdir -p "$tmp/bin" "$tmp/app" "$tmp/single"
-for command in podman adb; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo \"$command \$*\"" >"$tmp/bin/$command"
-    chmod +x "$tmp/bin/$command"
-done
+printf '%s\n' '#!/usr/bin/env bash' 'echo "podman $*"' >"$tmp/bin/podman"
+chmod +x "$tmp/bin/podman"
 touch "$tmp/app/base.apk" "$tmp/app/config.apk" "$tmp/app/other.apk" "$tmp/single/game.apk"
 printf 'base.apk\nconfig.apk\n' >"$tmp/app/.armada-apks"
 hooks() {
-    env PATH="$tmp/bin:$PATH" STEAM_COMPAT_INSTALL_PATH="$tmp/app" WORK="$tmp/baked" \
+    env PATH="$tmp/bin:$PATH" STEAM_COMPAT_INSTALL_PATH="${HOOK_APP:-$tmp/app}" WORK="$tmp/baked" \
         bash -euo pipefail -c 'source "$1"; shift; "$@"' _ "$derived/liblepton/liblepton.sh" "$@"
 }
 
@@ -486,15 +491,21 @@ if grep -q '^podman run' "$tmp/podman.log"; then exit 1; fi
 
 # A split set installs together and is tracked as one; a lone APK goes through as it came.
 [[ "$(hooks get_apk_path 2>/dev/null)" == "$tmp/app/base.apk" ]]
-[[ "$(hooks armada_adb -s localhost:5555 install -g "$tmp/app/base.apk" 2>/dev/null)" == \
-    "adb -s localhost:5555 install-multiple -g $tmp/app/base.apk $tmp/app/config.apk" ]]
-[[ "$(hooks armada_adb -s localhost:5555 install -g "$tmp/single/game.apk" 2>/dev/null)" == \
-    "adb -s localhost:5555 install -g $tmp/single/game.apk" ]]
-[[ "$(hooks armada_adb kill-server 2>/dev/null)" == 'adb kill-server' ]]
+[[ "$(hooks podman_attach --no-term timeout 600 pm install -g /data/steam_app/base.apk 2>/dev/null)" == \
+    'attach --no-term timeout 600 pm install -g /data/steam_app/base.apk /data/steam_app/config.apk' ]]
+[[ "$(HOOK_APP="$tmp/single" hooks podman_attach --no-term pm install -g /data/steam_app/base.apk 2>/dev/null)" == \
+    'attach --no-term pm install -g /data/steam_app/base.apk' ]]
+[[ "$(hooks podman_attach --no-term pm install -g "$tmp/app/base.apk" 2>/dev/null)" == \
+    "attach --no-term pm install -g $tmp/app/base.apk" ]]
+[[ "$(hooks podman_attach sh -c 'setprop a b' 2>/dev/null)" == 'attach sh -c setprop a b' ]]
+# Only base.apk names the app, so Valve's search for the APK to mount picks it.
+[[ "$(hooks extract_app_id 2>/dev/null)" == "id of $tmp/app/base.apk" ]]
+[[ -z "$(hooks extract_app_id "$tmp/app/config.apk" 2>/dev/null)" ]]
+[[ "$(hooks extract_app_id "$tmp/single/game.apk" 2>/dev/null)" == "id of $tmp/single/game.apk" ]]
 [[ "$(hooks extract_app_hash 2>/dev/null)" != one-apk ]]
 [[ "$(hooks extract_app_hash "$tmp/single/game.apk" 2>/dev/null)" == one-apk ]]
 printf 'base.apk\nmissing.apk\n' >"$tmp/app/.armada-apks"
-if hooks armada_adb install -g "$tmp/app/base.apk" >/dev/null 2>&1; then exit 1; fi
+if hooks podman_attach pm install -g /data/steam_app/base.apk >/dev/null 2>&1; then exit 1; fi
 
 # An early exit keeps the baked app; every other reason still clears it.
 [[ "$(hooks clear_baked_app_data 'early exit' 2>/dev/null)" == 'Keeping baked app data after an early exit' ]]

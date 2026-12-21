@@ -256,7 +256,7 @@ if armada_wrap setup_props "phone density, the second display, other apps' windo
     }
 fi
 
-if armada_wrap setup_mounts "home folder, SD cards and split APKs"; then
+if armada_wrap setup_mounts "home folder and SD cards"; then
     function setup_mounts()
     {
         local STAGED
@@ -277,11 +277,6 @@ if armada_wrap setup_mounts "home folder, SD cards and split APKs"; then
         fi
 
         valve_setup_mounts "$@"
-
-        # Every split carries the app's id, so Valve's search can settle on one of them.
-        if is_app; then
-            BASE_APK="$(lepton_basename "$(get_apk_path)")"
-        fi
 
         if is_sysbake; then
             return 0
@@ -421,6 +416,18 @@ if armada_wrap get_apk_path "split APKs"; then
     }
 fi
 
+# Every split carries the app's id, so Valve's search for the APK to mount as base.apk could settle
+# on one of them. From armada-os/armada#1163.
+if armada_wrap extract_app_id "split APKs"; then
+    function extract_app_id()
+    {
+        local APK_PATH="${1:-$(get_apk_path)}"
+        if [[ "$(basename "${APK_PATH}")" == base.apk || ! -f "$(dirname "${APK_PATH}")/.armada-apks" ]]; then
+            valve_extract_app_id "$@"
+        fi
+    }
+fi
+
 if armada_wrap extract_app_hash "split APK change tracking"; then
     function extract_app_hash()
     {
@@ -435,24 +442,22 @@ if armada_wrap extract_app_hash "split APK change tracking"; then
     }
 fi
 
-# Valve installs one APK with `adb install`; a split set needs install-multiple.
-ARMADA_ADB="${ADB:-adb}"
-function armada_adb()
-{
-    local I LAST=$(($# - 1)) ARGS=("$@") APKS=()
-    for ((I = 0; I < LAST; I++)); do
-        [[ "${ARGS[I]}" == install ]] || continue
-        mapfile -t APKS < <(get_app_apks "${ARGS[LAST]}")
+# Valve installs only base.apk; the package manager takes a split set's other APKs after it, from
+# the folder Valve mounts at /data/steam_app. From armada-os/armada#1163.
+if armada_wrap podman_attach "split APK installation"; then
+    function podman_attach()
+    {
+        if [[ " $* " != *" pm install "*" /data/steam_app/base.apk " ]]; then
+            valve_podman_attach "$@"
+            return
+        fi
+        local APKS=()
+        mapfile -t APKS < <(get_app_apks)
         if [[ "${#APKS[@]}" == 0 ]]; then
-            armada_log "bad APK list beside ${ARGS[LAST]}"
+            armada_log "bad APK list beside $(get_apk_path)"
             return 1
         fi
-        if [[ "${#APKS[@]}" -gt 1 ]]; then
-            ARGS[I]=install-multiple
-            ARGS=("${ARGS[@]:0:LAST}" "${APKS[@]}")
-        fi
-        break
-    done
-    "${ARMADA_ADB}" "${ARGS[@]}"
-}
-ADB=armada_adb
+        APKS=("${APKS[@]:1}")
+        valve_podman_attach "$@" "${APKS[@]/#*\//\/data\/steam_app\/}"
+    }
+fi
