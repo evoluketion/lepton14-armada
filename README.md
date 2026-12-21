@@ -25,6 +25,13 @@ timing feedback that causes this, so a steady 30 or 60 fps game reaches the scre
 Apps that request All files access get it at every launch. They can then read and change your home
 folder and SD cards, and turning it off in Android only lasts until the next launch.
 
+Each release names the Lepton 14 build it was tested with in `lepton14_armada/tested-lepton`. When
+Steam has that build fully installed, the tool keeps a copy of it in
+`~/.local/share/lepton14-armada/lepton/` and runs the copy from then on, so a Lepton 14 update from
+Steam, or its removal, does not change what apps run on. On a btrfs drive such as SteamOS's or
+Armada's home, the copy shares its data with Steam's install. If Steam only has another build, the
+tool runs that one, untested, and says so in `~/.local/share/lepton14-armada/launch.log`.
+
 ## Install
 
 1. Install Lepton 14 from a desktop terminal: `steam steam://install/5181730`

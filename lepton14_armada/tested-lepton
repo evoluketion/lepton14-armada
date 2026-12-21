@@ -1,0 +1,6 @@
+# The Lepton 14 build this release was tested with: the launcher runs a copy of it, kept apart from
+# Steam's install. version.txt, images/version.txt, then Steam's depot manifests for that build.
+version v3.3.11
+images v3.3.10
+depot 5181731 603934759608677218
+depot 5181732 6918818909160917804
