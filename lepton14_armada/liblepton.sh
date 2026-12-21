@@ -234,7 +234,7 @@ if armada_wrap setup_podman_mounts "gamepads and the second display"; then
     }
 fi
 
-if armada_wrap setup_props "phone density, the second display and other apps' windows"; then
+if armada_wrap setup_props "phone density, the second display, other apps' windows and frame pacing"; then
     function setup_props()
     {
         valve_setup_props "$@"
@@ -246,6 +246,9 @@ if armada_wrap setup_props "phone density, the second display and other apps' wi
         # covers them, such as the file picker. These show all of Android, as in Valve's dev containers.
         if is_app; then
             printf '%s\n' lepton.show_full_ui=true waydroid.background_start=false >> "${PROPS_FILE}"
+            # The display HAL realigns its vsync to each presentation feedback, and frames land a refresh
+            # early or late. Without the feedback its 120 Hz clock runs steadily and frames go out evenly.
+            echo "persist.waydroid.no_presentation=true" >> "${PROPS_FILE}"
         fi
         if armada_ext_display && grep -q '^waydroid.wayland_display=' "${PROPS_FILE}"; then
             echo "waydroid.wayland_display_ext=wayland-1" >> "${PROPS_FILE}"

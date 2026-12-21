@@ -19,6 +19,9 @@ Lepton 14 normally shows only the app's own windows, and the screen freezes when
 covers them, such as Android's file picker or Settings. The tool shows all of Android instead, as Valve's
 development containers do, so Android's status and navigation bars can appear over an app.
 
+Lepton 14 delivers an app's frames unevenly, some a screen refresh early or late. The tool turns off the
+timing feedback that causes this, so a steady 30 or 60 fps game reaches the screen evenly.
+
 Apps that request All files access get it at every launch. They can then read and change your home
 folder and SD cards, and turning it off in Android only lasts until the next launch.
 
