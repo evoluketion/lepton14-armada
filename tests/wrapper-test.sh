@@ -233,7 +233,7 @@ props_for() {
     MOUNTS="$mounts" APP="$1" bash -euo pipefail -c 'source "$1"; setup_props' _ "$mounts/lib/liblepton.sh" 2>/dev/null
     cat "$mounts/prefix/lepton.prop"
 }
-[[ "$(props_for 1)" == $'valve=1\nro.sf.lcd_density=320\nlepton.show_full_ui=true\nwaydroid.background_start=false' ]]
+[[ "$(props_for 1)" == $'valve=1\nro.sf.lcd_density=320\nlepton.show_full_ui=true\nwaydroid.background_start=false\npersist.waydroid.no_presentation=true' ]]
 [[ "$(props_for 0)" == $'valve=1\nro.sf.lcd_density=320' ]]
 
 # An app that asks for All files access has it before it starts, whether Lepton names the app or not.
