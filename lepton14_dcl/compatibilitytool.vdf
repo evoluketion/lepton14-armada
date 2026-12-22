@@ -2,10 +2,10 @@
 {
   "compat_tools"
   {
-    "lepton14_armada"
+    "lepton14_dcl"
     {
       "install_path" "."
-      "display_name" "Lepton 14 (Armada)"
+      "display_name" "Lepton 14 (DCL-Armada)"
       "from_oslist" "android"
       "to_oslist" "linux"
     }

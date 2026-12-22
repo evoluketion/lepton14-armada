@@ -34,5 +34,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          archive="out/lepton14_armada-${TAG#v}.tar.gz"
+          archive="out/lepton14_dcl-${TAG#v}.tar.gz"
           gh release upload "$TAG" "$archive" "$archive.sha256sum" --clobber
