@@ -395,7 +395,7 @@ function armada_stage_apk()
     done < <(find "${APK%/*}" -mindepth 1 -maxdepth 1 -print0)
     [[ "${SHARED}" == 1 ]] || return 1
 
-    STAGE="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada/apks/${CONTEXT}"
+    STAGE="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-dcl/apks/${CONTEXT}"
     rm -rf "${STAGE}"
     mkdir -p "${STAGE}"
     for NAME in "${!OWN[@]}"; do

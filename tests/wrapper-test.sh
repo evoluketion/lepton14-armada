@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-TOOL="$ROOT/lepton14_armada"
+TOOL="$ROOT/lepton14_dcl"
 WRAPPER="$TOOL/lepton"
 tmp="$(mktemp -d)"
 socket_pid=
@@ -63,7 +63,7 @@ printf '%s\n' \
     >"$lepton/lepton"
 chmod +x "$lepton/lepton"
 
-derived="$tmp/data/lepton14-armada/tool"
+derived="$tmp/data/lepton14-dcl/tool"
 run() {
     env HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" XDG_RUNTIME_DIR="$tmp/run" RESULT="$tmp/result" \
         "$tool_dir/lepton" "$@"
@@ -162,7 +162,7 @@ installed_manifest() {
     printf '"AppState"\n{\n\t"appid"\t\t"5181730"\n\t"StateFlags"\t\t"%s"\n\t"installdir"\t\t"Lepton 14"\n}\n' \
         "$1" >"$manifest"
 }
-pins="$tmp/data/lepton14-armada/lepton"
+pins="$tmp/data/lepton14-dcl/lepton"
 pin="$pins/vT-vI"
 printf '# comment\nversion vT\nimages vI\ndepot 1 2\n' >"$tool_dir/tested-lepton"
 lepton_version() {
@@ -178,7 +178,7 @@ lepton_version vU vI
 run run 2>"$tmp/log"
 grep -q "Steam's Lepton 14 is vU (image vI), not the tested vT (image vI); running it untested" "$tmp/log"
 # Messages are also kept in launch.log, since Steam drops them in game mode.
-grep -Eq "^[0-9-]{10} [0-9:]{8} Steam's Lepton 14 is vU .*running it untested$" "$tmp/data/lepton14-armada/launch.log"
+grep -Eq "^[0-9-]{10} [0-9:]{8} Steam's Lepton 14 is vU .*running it untested$" "$tmp/data/lepton14-dcl/launch.log"
 uses "$lepton"
 [[ ! -e "$pins" ]]
 # Steam is installing or updating the tested build: it is not copied yet.
@@ -189,7 +189,7 @@ uses "$lepton"
 [[ ! -e "$pin" && ! -s "$tmp/log" ]]
 # A copy that cannot be made leaves Steam's install running.
 installed_manifest 4
-mkdir -p "$tmp/data/lepton14-armada"
+mkdir -p "$tmp/data/lepton14-dcl"
 : >"$pins"
 run run 2>"$tmp/log"
 grep -q "could not copy Lepton 14 vT" "$tmp/log"
@@ -234,7 +234,7 @@ uses "$lepton"
 [[ ! -s "$tmp/log" && ! -e "$pins" ]]
 
 # launch.log keeps only its last 200 lines.
-launch_log="$tmp/data/lepton14-armada/launch.log"
+launch_log="$tmp/data/lepton14-dcl/launch.log"
 seq 1 250 >"$launch_log"
 lepton_version vU vI
 printf 'version vT\nimages vI\n' >"$tool_dir/tested-lepton"
@@ -376,7 +376,7 @@ mounts_for() {
     APK="$1" LEPTON_CONTEXT="${2:-steamlaunch-1}" XDG_DATA_HOME="$stage/data" bash -euo pipefail -c 'source "$1"; setup_mounts; echo "after $APP_PATH"' _ \
         "$stage/lib/liblepton.sh" 2>"$stage/log"
 }
-staged="$stage/data/lepton14-armada/apks/steamlaunch-1"
+staged="$stage/data/lepton14-dcl/apks/steamlaunch-1"
 # In a folder with other files and mounts, like $HOME, the APK and its own files are linked across.
 touch "$stage/home/game.apk" "$stage/home/other.apk" "$stage/home/notes.txt" "$stage/home/obb/main.obb" "$stage/home/steam_appid.txt"
 [[ "$(mounts_for "$stage/home/game.apk")" == "valve mounts $staged/game.apk
@@ -395,7 +395,7 @@ mounts_for "$stage/split/base.apk" >/dev/null
 [[ "$(cd "$staged" && find . | sort | tr '\n' ' ')" == '. ./.armada-apks ./base.apk ./config.apk ' ]]
 # A second shortcut to the same APK gets its own folder and leaves the first one's alone.
 mounts_for "$stage/home/game.apk" steamlaunch-2 >/dev/null
-[[ -e "$stage/data/lepton14-armada/apks/steamlaunch-2/game.apk" && -e "$staged/base.apk" ]]
+[[ -e "$stage/data/lepton14-dcl/apks/steamlaunch-2/game.apk" && -e "$staged/base.apk" ]]
 # A context that isn't a plain name is never used as a folder.
 [[ "$(mounts_for "$stage/home/game.apk" ../escape)" == "valve mounts $stage/home/game.apk
 after $stage/home/game.apk" ]]
@@ -517,6 +517,20 @@ mkdir -p "$tmp/baked/app_workdir" "$tmp/baked/data_workdir" "$tmp/baked/data_ove
 [[ ! -e "$tmp/baked/app_workdir" && ! -e "$tmp/baked/data_workdir" && -d "$tmp/baked/data_overlay" ]]
 [[ "$(hooks prepare_baked_data_for_removal 2>/dev/null)" == 'cleared everything' ]]
 
+# The data folder of a release before the rename moves to the new name, or goes if the new one exists.
+rm -rf "$tmp/data"
+mkdir -p "$tmp/data/lepton14-armada"
+printf 'old line\n' >"$tmp/data/lepton14-armada/launch.log"
+run run >/dev/null 2>&1
+[[ ! -e "$tmp/data/lepton14-armada" ]]
+grep -qx 'old line' "$tmp/data/lepton14-dcl/launch.log"
+mkdir -p "$tmp/data/lepton14-armada"
+printf 'stale line\n' >"$tmp/data/lepton14-armada/launch.log"
+run run >/dev/null 2>&1
+[[ ! -e "$tmp/data/lepton14-armada" ]]
+if grep -q 'stale line' "$tmp/data/lepton14-dcl/launch.log"; then exit 1; fi
+[[ -d "$tmp/data/lepton14-dcl/tool" ]]
+
 # A layout this wrapper does not know stops the launch and names what is missing.
 rm -rf "$tmp/data"
 mv "$lepton/images/version.txt" "$tmp/images-version.txt"
@@ -538,4 +552,4 @@ grep -q 'is not installed' "$tmp/no-lepton"
 
 bash -n "$WRAPPER"
 bash -n "$TOOL/liblepton.sh"
-printf 'lepton14-armada tests passed\n'
+printf 'lepton14-dcl tests passed\n'

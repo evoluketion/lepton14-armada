@@ -4,7 +4,9 @@ set -euo pipefail
 LEPTON_APPID=5181730
 here="${BASH_SOURCE[0]%/*}"
 steam_root="${HOME}/.local/share/Steam"
-data="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada"
+data="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-dcl"
+# Releases before 0.2.0 were named lepton14_armada and kept their data here.
+old_data="${XDG_DATA_HOME:-${HOME}/.local/share}/lepton14-armada"
 tool="${data}/tool"
 
 # Everything the copy below reads from Steam's install.
@@ -14,7 +16,7 @@ required=(lepton liblepton/liblepton.sh version.txt images/rootfs images/rootfs_
 # last 200 lines.
 log() {
     local file="${data}/launch.log"
-    echo "lepton14-armada: $*" >&2
+    echo "lepton14-dcl: $*" >&2
     {
         mkdir -p "${data}" &&
             printf '%s %s\n' "$(date '+%F %T')" "$*" >>"${file}" &&
@@ -126,6 +128,16 @@ fi
 
 steam_lepton="" steam_manifest=""
 find_lepton || true
+
+# The data of a release before the rename moves here, or goes if Decky Compat Loader already made
+# this folder, which then holds its own copy of the tested build.
+if [[ -d "${old_data}" ]]; then
+    if [[ -e "${data}" ]]; then
+        rm -rf "${old_data}"
+    else
+        mv -T "${old_data}" "${data}" || log "could not move ${old_data} to ${data}"
+    fi
+fi
 
 # Simultaneous first launches would otherwise build the copies on top of each other.
 mkdir -p "${data}"

@@ -15,4 +15,4 @@ jobs:
 
       - name: Shellcheck
         # liblepton.sh is Armada's, sourced into Valve's script; SC2016: single quotes expand in the child shell.
-        run: shellcheck -e SC2016 lepton14_armada/lepton scripts/package.sh tests/wrapper-test.sh
+        run: shellcheck -e SC2016 lepton14_dcl/lepton scripts/package.sh tests/wrapper-test.sh
